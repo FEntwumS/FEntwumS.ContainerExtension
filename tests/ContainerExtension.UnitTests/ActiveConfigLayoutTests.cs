@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using ContainerExtension;
 using ContainerExtension.Views;
@@ -36,5 +37,33 @@ public sealed class ActiveConfigLayoutTests
         var displayedKeys = ActiveConfigLayout.Groups.SelectMany(g => g.Keys);
 
         Assert.DoesNotContain(displayedKeys, key => key.Contains("Privileged", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // The CPU limit moves in steps of 0.5, so the panel shows it as set: whole cores lost the half and rounded a tie
+    // to even, which turned 0.5 into "0 cores". The text is the same under every culture.
+    [Theory]
+    [InlineData(0.5, "0.5 cores", "en-US")]
+    [InlineData(1.5, "1.5 cores", "en-US")]
+    [InlineData(2.5, "2.5 cores", "en-US")]
+    [InlineData(2.0, "2 cores", "en-US")]
+    [InlineData(0.5, "0.5 cores", "de-DE")]
+    [InlineData(1.5, "1.5 cores", "de-DE")]
+    [InlineData(2.5, "2.5 cores", "de-DE")]
+    [InlineData(2.0, "2 cores", "de-DE")]
+    public void ActiveConfigPanel_ShowsTheCpuLimitAsSet(double cores, string expected, string culture)
+    {
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.CpuLimitSetting, cores);
+        using var strategy = new DockerExecutionStrategy(provider);
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            Assert.Equal(expected, strategy.GetActiveSettingsSummary()[ContainerExtensionModule.SettingsKeyCpu]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }
