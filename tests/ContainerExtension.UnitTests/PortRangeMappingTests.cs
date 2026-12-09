@@ -62,4 +62,53 @@ public sealed class PortRangeMappingTests
         Assert.Contains(log, line => line.Contains("'8000-8010:9000-9005'", StringComparison.Ordinal)
             && line.Contains("differ in length", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("80a-90:80-90")]
+    [InlineData("8o00-8010:8000-8010")]
+    [InlineData("80-90:80-9x")]
+    public void RangeWithANonNumericPart_IsRejectedWithAWarning(string mapping)
+    {
+        var log = new List<string>();
+
+        var parameters = Build($"-p {mapping}", log);
+
+        Assert.Empty(parameters.HostConfig.PortBindings);
+        Assert.Empty(parameters.ExposedPorts);
+        Assert.Single(log, line => line.Contains("port-range", StringComparison.Ordinal)
+            && line.Contains($"'{mapping}'", StringComparison.Ordinal));
+    }
+
+    // A range quoted with spaces around its numbers was accepted before the numbers were parsed strictly; a saved
+    // setting of that form keeps publishing the same ports.
+    [Theory]
+    [InlineData("\"8000 - 8002:8000 - 8002\"")]
+    [InlineData("\" 8000-8002 : 8000-8002 \"")]
+    [InlineData("\"8000\t-\t8002:8000-8002\"")]
+    public void RangeWithSpacesAroundItsNumbers_PublishesTheSamePorts(string mapping)
+    {
+        var log = new List<string>();
+
+        var spaced = Build($"-p {mapping}", log);
+        var plain = Build("-p 8000-8002:8000-8002", []);
+
+        Assert.DoesNotContain(log, line => line.Contains("Warning", StringComparison.Ordinal));
+        Assert.Equal(plain.HostConfig.PortBindings.Keys.Order(StringComparer.Ordinal), spaced.HostConfig.PortBindings.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(3, spaced.HostConfig.PortBindings.Count);
+        Assert.Equal("8002", spaced.HostConfig.PortBindings["8002/tcp"][0].HostPort);
+    }
+
+    // The single-port form accepts digits only; a range takes the same numbers, so a sign is refused in it too.
+    [Theory]
+    [InlineData("\"+80-+90:80-90\"")]
+    [InlineData("\"80-90:+80-90\"")]
+    public void RangeWithASign_IsRejectedWithAWarning(string mapping)
+    {
+        var log = new List<string>();
+
+        var parameters = Build($"-p {mapping}", log);
+
+        Assert.Empty(parameters.HostConfig.PortBindings);
+        Assert.Contains(log, line => line.Contains("port-range", StringComparison.Ordinal));
+    }
 }
