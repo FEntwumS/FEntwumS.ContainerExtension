@@ -760,6 +760,13 @@ internal static class DockerCommandBuilder
         }
     }
 
+    // The white space a port of a range could carry when its numbers were parsed with NumberStyles.Integer:
+    // a quoted "8000 - 8002:8000 - 8002" keeps working, while a sign or any other character is refused.
+    private static readonly char[] RangePortWhiteSpace = [' ', '\t', '\n', '\v', '\f', '\r'];
+
+    private static bool TryParseRangePort(string text, out int port) =>
+        int.TryParse(text.AsSpan().Trim(RangePortWhiteSpace), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port);
+
     /// <summary>
     /// Applies the Extra Container Labels setting to <paramref name="createParams"/>: <c>-p</c> or <c>--publish</c>
     /// with the mapping after it publishes a port, on the loopback address unless the mapping names an address;
@@ -840,10 +847,10 @@ internal static class DockerCommandBuilder
 
                     if (hostDash >= 0 && guestDash >= 0)
                     {
-                        if (int.TryParse(hostPart[..hostDash], out var hostStart) &&
-                            int.TryParse(hostPart[(hostDash + 1)..], out var hostEnd) &&
-                            int.TryParse(guestPart[..guestDash], out var guestStart) &&
-                            int.TryParse(guestPart[(guestDash + 1)..], out var guestEnd))
+                        if (TryParseRangePort(hostPart[..hostDash], out var hostStart) &&
+                            TryParseRangePort(hostPart[(hostDash + 1)..], out var hostEnd) &&
+                            TryParseRangePort(guestPart[..guestDash], out var guestStart) &&
+                            TryParseRangePort(guestPart[(guestDash + 1)..], out var guestEnd))
                         {
                             // Reject out-of-range or inverted endpoints and clamp the span so a
                             // malformed mapping such as "0-2000000000" cannot spin a near-unbounded
@@ -893,6 +900,10 @@ internal static class DockerCommandBuilder
                                     createParams.HostConfig.PortBindings[key] = new List<PortBinding> { binding };
                                 }
                             }
+                        }
+                        else
+                        {
+                            warn($"[Docker SDK] Warning: ignoring invalid port-range mapping '{portMappingStr}'.");
                         }
                     }
                     else
