@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -269,7 +268,6 @@ internal static partial class DaemonEndpointValidator
     }
 
     private static readonly SemaphoreSlim UnixIdSemaphore = new(1, 1);
-    private static readonly ConcurrentDictionary<string, string?> OwnerCache = new(StringComparer.Ordinal);
     private static volatile string? _cachedUid;
     private static volatile string? _cachedGid;
 
@@ -527,6 +525,7 @@ internal static partial class DaemonEndpointValidator
                 // (stat unavailable / unresolved owner is accepted) to match the probe loop and avoid
                 // regressing hosts where ownership cannot be determined.
                 var owner = await GetUnixFileOwnerAsync(path, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 if (owner != null && !string.Equals(owner, uid, StringComparison.Ordinal) && !string.Equals(owner, "0", StringComparison.Ordinal))
                 {
                     continue;
@@ -599,15 +598,11 @@ internal static partial class DaemonEndpointValidator
         return candidates[0];
     }
 
-    private static async Task<string?> GetUnixFileOwnerAsync(string path, CancellationToken ct = default)
+    internal static async Task<string?> GetUnixFileOwnerAsync(string path, CancellationToken ct = default)
     {
         if (OperatingSystem.IsWindows())
         {
             return null;
-        }
-        if (OwnerCache.TryGetValue(path, out var cachedOwner))
-        {
-            return cachedOwner;
         }
         try
         {
@@ -636,22 +631,43 @@ internal static partial class DaemonEndpointValidator
 
                 ct.ThrowIfCancellationRequested();
                 p.Start();
-                await p.WaitForExitAsync(ct).ConfigureAwait(false);
-                var output = (await p.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false)).Trim();
-                _ = await p.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
+                string output;
+                try
+                {
+                    await p.WaitForExitAsync(ct).ConfigureAwait(false);
+                    output = (await p.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false)).Trim();
+                    _ = await p.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A cancelled wait leaves stat running.
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore
+                    }
+                    throw;
+                }
                 if (p.ExitCode != 0)
                 {
-                    OwnerCache[path] = null;
                     return null;
                 }
                 if (string.IsNullOrWhiteSpace(output))
                 {
-                    OwnerCache[path] = null;
                     return null;
                 }
-                OwnerCache[path] = output;
                 return output;
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (System.ComponentModel.Win32Exception ex)
         {

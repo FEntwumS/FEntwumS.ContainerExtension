@@ -167,4 +167,52 @@ public sealed class DaemonEndpointValidatorTests
     {
         Assert.Null(DaemonEndpointValidator.NamedPipeCheckFailure(DaemonEndpointValidator.NamedPipeCheck.Trusted, "docker_engine"));
     }
+
+    // The owner of a socket is read afresh at every probe: a first answer must not stand for a socket that was
+    // created, replaced or handed to another owner since. Changing the owner needs root, so the test lets the
+    // path appear between two lookups; the first finds nothing, the second must find the owner.
+    [Fact]
+    public async Task GetUnixFileOwner_ReadsTheOwnerAfreshAtEveryLookup()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Skip("Windows has no Unix socket owner; the lookup returns null there.");
+
+        var path = Path.Combine(Path.GetTempPath(), "owner-lookup-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.Null(await DaemonEndpointValidator.GetUnixFileOwnerAsync(path, TestContext.Current.CancellationToken));
+
+            await File.WriteAllTextAsync(path, "", TestContext.Current.CancellationToken);
+            var owner = await DaemonEndpointValidator.GetUnixFileOwnerAsync(path, TestContext.Current.CancellationToken);
+
+            Assert.NotNull(owner);
+            Assert.True(owner.All(char.IsAsciiDigit), $"Expected a numeric owner, got '{owner}'.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // A cancelled lookup is a cancellation, not a failed stat: it must not be logged as an error or answer "unknown".
+    [Fact]
+    public async Task GetUnixFileOwner_ThrowsWhenCancelled()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Skip("Windows has no Unix socket owner; the lookup returns null there.");
+
+        var path = Path.Combine(Path.GetTempPath(), "owner-cancel-" + Guid.NewGuid().ToString("N"));
+        await File.WriteAllTextAsync(path, "", TestContext.Current.CancellationToken);
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            await cancellation.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DaemonEndpointValidator.GetUnixFileOwnerAsync(path, cancellation.Token));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
