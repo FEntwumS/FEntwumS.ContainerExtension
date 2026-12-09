@@ -83,7 +83,8 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 1. Check internet connectivity
 2. Verify the image name is correct: `docker pull hdlc/ghdl:yosys`
 3. For private registries, run `docker login` first
-4. Try setting **Image Pull Policy** to `always` to force a fresh pull
+4. Try setting **Image Pull Policy** to `always` to force a fresh pull of a registry image; the build-only
+   default image is never pulled, so rebuild it with Build Local Image instead
 
 ### Apple Silicon Compatibility
 
