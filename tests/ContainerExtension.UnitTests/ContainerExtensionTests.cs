@@ -2842,6 +2842,53 @@ public sealed class ContainerExtensionTests : IDisposable
         Assert.Empty(errorLines);
     }
 
+    // A run cancelled while the daemon is checked is a cancellation, not an offline daemon: the native
+    // fallback must not start the tool on the host. A ping cancelled by the caller answers "no daemon", the
+    // same as a ping that timed out, so the run itself has to look at its token. The cancel comes from the
+    // run's first log line, which is written after the connection is set up and before the daemon check.
+    [Theory]
+    [InlineData("unix:///invalid/offline/socket.sock")]
+    [InlineData("tcp://127.0.0.1:9")]
+    public async Task DockerExecutionStrategy_CancelledDuringTheDaemonCheck_DoesNotFallBackToNative(string endpoint)
+    {
+        using var provider = new TestServiceProvider();
+        var settings = (MockSettingsService)provider.GetService(typeof(ISettingsService))!;
+
+        settings.SetSettingValue(ContainerExtensionModule.AllowNativeFallbackSetting, true);
+        settings.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, endpoint);
+        settings.SetSettingValue(ContainerExtensionModule.LogLevelSetting, "Info");
+
+        using var strategy = new DockerExecutionStrategy(provider);
+        var feedback = new RecordingRunFeedback();
+        strategy.HostFeedback = feedback;
+        using var cancellation = new CancellationTokenSource();
+
+        var lines = new ConcurrentQueue<string>();
+        var command = new ToolCommand
+        {
+            Executable = "git",
+            ToolName = "git",
+            WorkingDirectory = Directory.GetCurrentDirectory(),
+            CommandArguments = new List<ICommandArgument> { new TestCommandArgument("--version") },
+            OutputHandler = line =>
+            {
+                lines.Enqueue(line);
+                if (line.Contains("ExecuteAsync started", StringComparison.Ordinal))
+                    cancellation.Cancel();
+                return true;
+            },
+            ErrorHandler = line => { lines.Enqueue(line); return true; }
+        };
+
+        var (success, output) = await strategy.ExecuteAsync(command, cancellation.Token);
+
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.DoesNotContain(lines, line => line.Contains("Falling back to native execution", StringComparison.Ordinal));
+        Assert.False(success);
+        Assert.Equal("Cancelled", output);
+        Assert.Contains(($"[{Path.GetFileName(Directory.GetCurrentDirectory())}]: git cancelled!", (Color?)Colors.DarkOrange), feedback.Notices);
+    }
+
     [Fact]
     public void GetCanonicalPath_CircularSymlink_ThrowsDockerExecutionException()
     {

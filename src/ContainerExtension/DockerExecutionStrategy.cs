@@ -1295,12 +1295,16 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                         dockerConnectionEx = new DockerExecutionException("Docker daemon is unreachable.");
                     }
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
                     isDockerOffline = true;
                     dockerConnectionEx = new DockerExecutionException("Docker daemon connection failed.", ex);
                 }
             }
+
+            // A ping cancelled by the caller answers "no daemon", like one that timed out; a cancelled run
+            // must end as a cancellation here, not reach the native fallback as an offline daemon.
+            ct.ThrowIfCancellationRequested();
 
             if (isDockerOffline)
             {
