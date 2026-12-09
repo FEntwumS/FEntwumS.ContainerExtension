@@ -91,7 +91,7 @@ public partial class DockerDiagnosticsView
             FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        formPanel.Children.Add(CreateFormItem("Image Pull Policy", "Determines when the plugin should pull images from the registry.", pullPolicyComboBox));
+        formPanel.Children.Add(CreateFormItem("Image Pull Policy", "When to pull a registry image. The build-only default image is never pulled; produce it with Build Local Image.", pullPolicyComboBox));
 
         var platform = _settingsService.SafeGetSetting(ContainerExtensionModule.PlatformSetting, "auto");
         var platformComboBox = new ComboBox
@@ -101,7 +101,7 @@ public partial class DockerDiagnosticsView
             FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        formPanel.Children.Add(CreateFormItem("Image Platform", "Forces a specific system architecture platform when running containers.", platformComboBox));
+        formPanel.Children.Add(CreateFormItem("Image Platform", "Platform to pull images for; a container runs from the image as it was pulled. The command Copy Docker Run builds before the first run of a session carries it as --platform.", platformComboBox));
 
         var networkMode = _settingsService.SafeGetSetting(ContainerExtensionModule.NetworkModeSetting, "bridge");
         var networkModeComboBox = new ComboBox

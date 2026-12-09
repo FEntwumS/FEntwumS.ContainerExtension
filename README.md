@@ -72,8 +72,9 @@ flowchart TD
 ```
 
 - **Containerized (opt-in per tool):** each tool's *Execution Strategy* setting defaults to native; selecting
-  the Docker strategy routes that tool through a container, which pulls and runs the toolchain image, pinning
-  the container process to the host UID/GID via `--user` so output files are not root-owned. On a rootless
+  the Docker strategy routes that tool through a container, which runs the toolchain image (built once with
+  Build Local Image; other images are pulled as the Image Pull Policy says), pinning the container process to
+  the host UID/GID via `--user` so output files are not root-owned. On a rootless
   runtime the container runs as root (`--user 0:0`), which the runtime's user namespace maps to the host
   user who started it, so output files belong to that user. On Windows hosts `--user` is left out and the
   image's default user applies, `oneware` in the toolchain image. `tini` runs as PID 1 to reap children and

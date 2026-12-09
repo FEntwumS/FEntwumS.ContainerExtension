@@ -192,8 +192,8 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
 
         settingsService.RegisterSettingSubCategory(SettingsCategoryBinary, SettingsSubCategoryEngine);
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DefaultImageSetting, new TextBoxSetting(DefaultImageSettingTitle, OssCadSuiteImage, "The default container image for all tools — the project's full-flow oss-cad-suite image. It is build-only (not on Docker Hub): produce it via Build Local Image, not Pull.") { Validator = ImageFormatValidatorNoEmpty });
-        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, PullPolicySetting, new ComboBoxSetting("Image Pull Policy", "if-not-present", ["always", "if-not-present", "never"]));
-        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, PlatformSetting, new ComboBoxSetting("Image Platform", "auto", ["auto", "linux/amd64", "linux/arm64", "linux/arm/v7"]));
+        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, PullPolicySetting, new ComboBoxSetting("Image Pull Policy", "if-not-present", ["always", "if-not-present", "never"]) { HoverDescription = "When to pull a registry image. The build-only default image fentwums/oss-cad-suite is never pulled; produce it with Build Local Image." });
+        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, PlatformSetting, new ComboBoxSetting("Image Platform", "auto", ["auto", "linux/amd64", "linux/arm64", "linux/arm/v7"]) { HoverDescription = "Platform to pull images for. A container runs from the image as it was pulled, and the build-only default image is never pulled. The command Copy Docker Run builds before the first run of a session carries it as --platform." });
 
         var totalRamMb = GetHostMemoryMB();
         // Step is 512 MB so every selectable stop satisfies the validator's 512 MB floor (a 256 MB
