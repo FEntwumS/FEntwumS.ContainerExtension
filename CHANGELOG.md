@@ -4,6 +4,31 @@ All notable changes to the OneWare Container Extension are documented here.
 This format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.5] - 2026-12-09
+
+Ends a run that is cancelled while the container daemon is checked as a cancellation instead of starting the tool on the host, keeps the copied `docker run` command for the build-only toolchain image from trying a registry pull, reports a port range it cannot read, shows a CPU limit with its half core, reads the owner of a container socket afresh at every connection, and says in the settings and the documentation what Image Pull Policy and Image Platform do for the build-only image. It also builds the toolchain image on the current digest of its Ubuntu base image and updates the build-time analyzers and the test packages. OneWare Studio 1.0.45 or later is still required.
+
+### Changed
+
+- The toolchain image is built on the current digest of its Ubuntu base image.
+- The build-time analyzers are updated: Meziantou.Analyzer from 3.0.342 to 3.0.344 and SonarAnalyzer.CSharp from 10.37 to 10.38. The test packages are updated: xunit.v3 from 4.0.3 to 4.0.4, xunit.runner.visualstudio from 4.0.1 to 4.0.2 and Microsoft.NET.Test.Sdk from 18.12.0 to 18.12.1. None of them ships with the extension.
+
+### Fixed
+
+- A run cancelled while the extension checks the container daemon ends as a cancellation. Before, the cancelled check was read as an offline daemon: with Allow Native Fallback on, the tool was started on the host after the cancel, and without it the run reported a connection error instead of the cancellation.
+- The `docker run` command that **Copy Docker Run** copies puts `--pull=never` after `run` when the image is the build-only toolchain image `fentwums/oss-cad-suite`. Before, it left the pull to the runtime, so on a machine where that image had not been built it tried a registry pull, which fails because the image is on no registry; now it ends with "No such image". The copied command for this image needs Docker 20.10 or later, or Podman. Commands for every other image are unchanged.
+- A `-p` port range in Extra Container Labels with a part that is not a number, such as `80a-90:80-90`, is reported as "ignoring invalid port-range mapping" and publishes nothing. Before, it was dropped without a message. Each number of a range is read as digits, with spaces or tabs around it allowed as before, so a quoted `"8000 - 8002:8000 - 8002"` publishes the same ports as before. A number with a plus sign, such as `+80-+90:80-90`, is now refused with the same message; before, it was accepted.
+- The Active Configuration panel of the dashboard shows the CPU Cores Limit as set, such as `0.5 cores` or `2.5 cores`. Before, it showed whole cores and rounded a half to the even number, so 0.5 read `0 cores` and 2.5 read `2 cores`; the container always ran with the value as set.
+- The owner of a candidate container socket is read afresh at every connection attempt. Before, the first answer was kept until OneWare Studio was restarted, so a socket skipped for a foreign owner stayed skipped after it was replaced or handed to the user. A connection attempt cancelled during that check no longer records a failed check in the error log of the extension.
+
+### Tests
+
+- New tests cancel a run during the daemon check of a unix and a tcp endpoint with Allow Native Fallback on, take port ranges with a letter, a sign or spaces around their numbers through the container parameters, check the copied command of the build-only image and of a registry image for a POSIX shell and for PowerShell, read the CPU summary for 0.5, 1.5, 2 and 2.5 cores under en-US and de-DE, and check that the owner lookup sees a file created after the first lookup and ends on a cancelled token.
+
+### Documentation
+
+- The Image Pull Policy and Image Platform settings carry a description, and the dashboard, the README, the configuration guide and the troubleshooting guide say that the build-only default image is never pulled and is built once with Build Local Image. The dashboard said that Image Platform applies when running containers; a run sends it with a pull only, and the command that **Copy Docker Run** builds before the first run of a session carries it as `--platform`, for every image.
+
 ## [1.2.4] - 2026-11-28
 
 Quotes the Container Runtime Path for the shell of the host, so that a Windows path such as `C:\Program Files\Docker\Docker\resources\bin\docker.exe` is no longer refused and a path with a space no longer breaks the copied `docker run` command, reads that path and checks it afresh at every use, builds the toolchain image from OSS CAD Suite 2026-11-28 and on the current digest of its Ubuntu 26.04 base image, updates the build-time analyzers and the GitHub Actions of CI and the publish workflow, and completes the release flow of the contributing guide. OneWare Studio 1.0.45 or later is still required.
