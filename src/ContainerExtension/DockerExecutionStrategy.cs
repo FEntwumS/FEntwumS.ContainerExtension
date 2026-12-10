@@ -257,7 +257,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 [ContainerExtensionModule.SettingsKeyPullPolicy] = _settingsService.SafeGetSetting(ContainerExtensionModule.PullPolicySetting, "if-not-present"),
                 [ContainerExtensionModule.SettingsKeyPlatform] = _settingsService.SafeGetSetting(ContainerExtensionModule.PlatformSetting, "auto"),
                 [ContainerExtensionModule.SettingsKeyMemory] = _settingsService.SafeGetSetting(ContainerExtensionModule.MemoryLimitSetting, 0.0) is var m && m > 0 ? $"{m:N0} MB" : "No limit",
-                [ContainerExtensionModule.SettingsKeyCpu] = _settingsService.SafeGetSetting(ContainerExtensionModule.CpuLimitSetting, 0.0) is var c && c > 0 ? $"{c:N0} cores" : "No limit",
+                [ContainerExtensionModule.SettingsKeyCpu] = _settingsService.SafeGetSetting(ContainerExtensionModule.CpuLimitSetting, 0.0) is var c && c > 0 ? string.Create(CultureInfo.InvariantCulture, $"{c:0.#} cores") : "No limit",
                 [ContainerExtensionModule.SettingsKeyTimeout] = _settingsService.SafeGetSetting(ContainerExtensionModule.TimeoutSetting, 0.0) is var t && t > 0 ? $"{t:N0} min" : "None",
                 [ContainerExtensionModule.SettingsKeyNetwork] = _settingsService.SafeGetSetting(ContainerExtensionModule.NetworkModeSetting, "bridge"),
                 [ContainerExtensionModule.SettingsKeyAutoRemove] = _settingsService.SafeGetSetting(ContainerExtensionModule.AutoRemoveSetting, true) ? "On" : "Off",
@@ -1295,12 +1295,16 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                         dockerConnectionEx = new DockerExecutionException("Docker daemon is unreachable.");
                     }
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
                     isDockerOffline = true;
                     dockerConnectionEx = new DockerExecutionException("Docker daemon connection failed.", ex);
                 }
             }
+
+            // A ping cancelled by the caller answers "no daemon", like one that timed out; a cancelled run
+            // must end as a cancellation here, not reach the native fallback as an offline daemon.
+            ct.ThrowIfCancellationRequested();
 
             if (isDockerOffline)
             {

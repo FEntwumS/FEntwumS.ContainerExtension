@@ -272,6 +272,38 @@ public sealed class DockerRunCommandFormatterTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RunCommands_OfABuildOnlyImage_NeverPull(bool powerShell)
+    {
+        var shell = powerShell ? CommandShell.PowerShell : CommandShell.Posix;
+        var image = ContainerExtensionModule.OssCadSuiteImage;
+
+        var template = DockerRunCommandFormatter.Generate(new MockSettingsService(), "docker", image, shell);
+        var reconstructed = DockerRunCommandFormatter.Reconstruct(
+            new CreateContainerParameters { Image = image }, "docker", shell: shell);
+
+        Assert.StartsWith("docker run --pull=never ", template, StringComparison.Ordinal);
+        Assert.StartsWith("docker run --pull=never ", reconstructed, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RunCommands_OfARegistryImage_LeaveThePullPolicyToTheRuntime(bool powerShell)
+    {
+        var shell = powerShell ? CommandShell.PowerShell : CommandShell.Posix;
+        const string image = "hdlc/ghdl:yosys";
+
+        var template = DockerRunCommandFormatter.Generate(new MockSettingsService(), "docker", image, shell);
+        var reconstructed = DockerRunCommandFormatter.Reconstruct(
+            new CreateContainerParameters { Image = image }, "docker", shell: shell);
+
+        Assert.DoesNotContain("--pull", template, StringComparison.Ordinal);
+        Assert.DoesNotContain("--pull", reconstructed, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("/bin/sh", "-c")]
     [InlineData("/bin/bash", "-c")]
     [InlineData("/bin/zsh", "-fc")]

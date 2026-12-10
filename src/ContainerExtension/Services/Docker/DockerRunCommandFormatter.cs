@@ -153,7 +153,7 @@ internal static class DockerRunCommandFormatter
 
         var sb = new StringBuilder();
         AppendCommandWord(sb, runtimePath, sh);
-        sb.Append(" run");
+        AppendRun(sb, image);
         if (autoRemove)
         {
             sb.Append(" --rm");
@@ -216,7 +216,7 @@ internal static class DockerRunCommandFormatter
         var sh = shell ?? HostShell;
         var sb = new StringBuilder();
         AppendCommandWord(sb, runtimePath, sh);
-        sb.Append(" run");
+        AppendRun(sb, p.Image ?? "");
 
         var host = p.HostConfig;
         if (host?.AutoRemove == true)
@@ -308,6 +308,17 @@ internal static class DockerRunCommandFormatter
         {
             // A first word with '=' in it would be a variable assignment.
             sb.Append(path.Contains('=', StringComparison.Ordinal) ? "'" + path.Replace("'", "'\\''", StringComparison.Ordinal) + "'" : Quote(path, sh));
+        }
+    }
+
+    private static void AppendRun(StringBuilder sb, string image)
+    {
+        sb.Append(" run");
+        if (ContainerExtensionModule.IsBuildOnlyImage(image))
+        {
+            // The image is built locally and is on no registry: where it is missing, the runtime's default
+            // policy would attempt a registry pull, which fails.
+            sb.Append(" --pull=never");
         }
     }
 

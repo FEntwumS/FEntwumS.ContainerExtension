@@ -16,8 +16,8 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | Setting | Type | Default | Description |
 | ------- | ---- | ------- | ----------- |
 | Default Toolchain Image | Text (validated) | `fentwums/oss-cad-suite:latest` | Default image for all tools — the project's full-flow image (build-only; produce it via Build Local Image) |
-| Image Platform | ComboBox | *(auto)* | Platform to pull images for (e.g., `linux/amd64` on Apple Silicon). It applies to pulls only; a container is created from the image as it was pulled |
-| Image Pull Policy | ComboBox | `if-not-present` | When to pull: `always`, `if-not-present`, `never` |
+| Image Platform | ComboBox | *(auto)* | Platform to pull images for (e.g., `linux/amd64` on Apple Silicon). It applies to pulls only; a container is created from the image as it was pulled, and the build-only default image is never pulled. The command that **Copy Docker Run** builds before the first run of a session carries it as `--platform`, for every image (see [Limitations](limitations.md)) |
+| Image Pull Policy | ComboBox | `if-not-present` | When to pull a registry image: `always`, `if-not-present`, `never`. The build-only default image is never pulled under any policy; produce it with Build Local Image |
 
 > [!TIP]
 > On Apple Silicon Macs, set **Image Platform** to `linux/amd64` if your FPGA tool images don't have ARM builds.
