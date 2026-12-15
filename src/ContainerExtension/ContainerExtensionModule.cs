@@ -89,8 +89,17 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
 
     // Since the toolchain image is on no registry, Pull, Check-for-Updates and a run's own pull cannot
     // fetch it. Used to point to Build Local Image instead of attempting a doomed registry pull (which 404s).
-    internal static bool IsBuildOnlyImage(string image) =>
-        !string.IsNullOrEmpty(image) && image.StartsWith("fentwums/oss-cad-suite", StringComparison.OrdinalIgnoreCase);
+    // Podman names a local build localhost/<name> when the name carries no registry, so that name counts too.
+    internal static bool IsBuildOnlyImage(string? image)
+    {
+        if (string.IsNullOrEmpty(image))
+        {
+            return false;
+        }
+        const string podmanLocalPrefix = "localhost/";
+        var name = image.StartsWith(podmanLocalPrefix, StringComparison.OrdinalIgnoreCase) ? image[podmanLocalPrefix.Length..] : image;
+        return name.StartsWith("fentwums/oss-cad-suite", StringComparison.OrdinalIgnoreCase);
+    }
 
     // Summary keys constants
     public const string SettingsKeyImage = "Image";
