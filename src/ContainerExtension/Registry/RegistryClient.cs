@@ -117,25 +117,48 @@ public static partial class RegistryClient
     private static async ValueTask<Stream> ValidatedConnectAsync(SocketsHttpConnectionContext context, CancellationToken token)
     {
         var host = context.DnsEndPoint.Host;
-        var allowLoopback = IsLoopbackRegistry(host);
         var addresses = await ResolveDnsAsync(host, token).ConfigureAwait(false);
-        var target = Array.Find(addresses, ip => allowLoopback || !IsDisallowedAddress(ip));
-        if (target is null)
+        return await ConnectToVettedAddressAsync(host, addresses, context.DnsEndPoint.Port, IsLoopbackRegistry(host), token).ConfigureAwait(false);
+    }
+
+    // Tries the vetted addresses in the order the resolver returned them, as the default handler of .NET does
+    // with a host name, so a host whose first address is unreachable (an IPv6 address on a network without IPv6
+    // routing, say) is still reached on the next one. A cancel ends the attempts; when every attempt fails, the
+    // last failure is thrown.
+    internal static async ValueTask<Stream> ConnectToVettedAddressAsync(string host, System.Net.IPAddress[] addresses, int port, bool allowLoopback, CancellationToken token)
+    {
+        System.Net.Sockets.SocketException? lastFailure = null;
+        var vetted = false;
+        foreach (var target in addresses)
+        {
+            if (!allowLoopback && IsDisallowedAddress(target))
+            {
+                continue;
+            }
+            vetted = true;
+            var socket = new System.Net.Sockets.Socket(target.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new System.Net.IPEndPoint(target, port), token).ConfigureAwait(false);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch (System.Net.Sockets.SocketException ex)
+            {
+                socket.Dispose();
+                lastFailure = ex;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        if (!vetted)
         {
             throw new IOException($"Refusing to connect to '{host}': it resolves only to disallowed internal addresses.");
         }
-
-        var socket = new System.Net.Sockets.Socket(target.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(new System.Net.IPEndPoint(target, context.DnsEndPoint.Port), token).ConfigureAwait(false);
-            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
+        throw lastFailure!;
     }
 
     private static async Task<System.Net.IPAddress[]> ResolveDnsAsync(string host, CancellationToken ct)
