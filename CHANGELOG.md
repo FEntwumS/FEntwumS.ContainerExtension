@@ -4,6 +4,30 @@ All notable changes to the OneWare Container Extension are documented here.
 This format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.6] - 2026-12-15
+
+Records a run of the native fallback that was cancelled or could not start in the Execution History, tries every allowed address of a registry before its tag lookup fails, treats the name Podman gives a local build of the toolchain image as the build-only image, and keeps the named-pipe tests within the socket path limit of macOS. It also builds the toolchain image on the digest that `ubuntu:26.04` named on 2026-12-15, updates the build-time analyzers, the test SDK and the CodeQL action, and stops CI from cloning the toolchain submodule and from setting up QEMU for the image build. OneWare Studio 1.0.45 or later is still required.
+
+### Changed
+
+- The toolchain image is built on the digest that `ubuntu:26.04` named on 2026-12-15 (`a8417de`), instead of `2431ef4`.
+- The build-time analyzers are updated: Meziantou.Analyzer from 3.0.344 to 3.0.355 and Microsoft.CodeAnalysis.NetAnalyzers from 11.0.100 to 11.0.101. The test package Microsoft.NET.Test.Sdk is updated from 18.12.1 to 18.13.0. None of them ships with the extension.
+- CI uses the CodeQL action v4.39.6 instead of v4.39.5.
+- The build and test, CodeQL and image jobs of CI no longer clone the `oss-cad-suite-build` submodule, which none of them reads; the publish job already did without it. In the logs of one CI run the clone took 0.9 to 2.7 seconds per job.
+- The image job of CI no longer sets up QEMU. It builds for `linux/amd64` only, on an x86-64 runner, and the QEMU step pulled `tonistiigi/binfmt` by its `latest` tag and ran it with `--privileged`. The image job of CI built and scanned the image without it before this release was made.
+- The comment on the weekly run of the image workflow says that it scans the image of the pinned release with the newest vulnerability database. It said that the run scans the daily upstream releases.
+
+### Fixed
+
+- A run of the native fallback that is cancelled, or whose executable cannot be started, is recorded in the Execution History: a cancelled run as cancelled, a run that could not start with exit code -1 and its error, as a container run is. Before, only a run whose process ended by itself was recorded. A run ended by the Execution Timeout ends through the same cancellation and is recorded as cancelled; this follows from the code and was not run.
+- The registry client tries the allowed addresses of a registry in the order the resolver returns them and fails only when none answers. Before, it tried the first allowed address only, so a registry whose first address was unreachable, such as an IPv6 address on a network without IPv6 routing, failed the tag lookup although its next address would have answered. Addresses the address gate refuses are still never dialled.
+- Update All Images no longer tries to pull the toolchain image when Podman built it. Podman names a local build without a registry `localhost/fentwums/oss-cad-suite`, which the check of the build-only image did not know; it does now, and a run and the command that **Copy Docker Run** copies use the same check, so they treat a Default Container Image of that name as build-only too. A name with a registry port, such as `localhost:5000/fentwums/oss-cad-suite`, is a registry and is pulled as before. The name is taken from the documentation of `podman build`; the tests check the check itself, and nothing was run against Podman.
+
+### Tests
+
+- New tests cancel a run of the native fallback and start a file that is no program through it and read the history entry of each, connect to a listener that serves 127.0.0.1 only through the address list `::1`, `127.0.0.1`, and check the Docker and the Podman name of the build-only image for a pull and for Update All Images. Each failed before its fix.
+- The tests that connect to a named pipe nobody serves give the pipe a name of eight hex digits instead of 32. On macOS, .NET puts such a pipe at the temp folder plus `CoreFxPipe_` plus the name and refuses a path over 104 characters, so with a `TMPDIR` of 53 characters four of these tests failed with an `ArgumentOutOfRangeException`.
+
 ## [1.2.5] - 2026-12-09
 
 Ends a run that is cancelled while the container daemon is checked as a cancellation instead of starting the tool on the host, keeps the copied `docker run` command for the build-only toolchain image from trying a registry pull, reports a port range it cannot read, shows a CPU limit with its half core, reads the owner of a container socket afresh at every connection, and says in the settings and the documentation what Image Pull Policy and Image Platform do for the build-only image. It also builds the toolchain image on the current digest of its Ubuntu base image and updates the build-time analyzers and the test packages. OneWare Studio 1.0.45 or later is still required.
