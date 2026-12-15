@@ -163,39 +163,15 @@ internal sealed class NativeFallbackExecutor
             string finalOutput;
             lock (outputBuilder) { finalOutput = outputBuilder.ToString(); }
 
-            // Mirror the container path's retention semantics: "Unlimited" (and the opted-out
-            // "None") map to 0, which disables trimming (maxEntries > 0 gates the trim). A
-            // numeric value is the entry cap; anything unparseable falls back to 100.
-            var retentionStr = _settings.SafeGetSetting<string>(ContainerExtensionModule.TelemetryRetentionSetting, "25");
-            var maxEntries = string.Equals(retentionStr, "Unlimited", StringComparison.Ordinal) ? 0
-                : string.Equals(retentionStr, "None", StringComparison.Ordinal) ? 0
-                : int.TryParse(retentionStr, out var parsedRetention) ? parsedRetention : 100;
-
-            try
-            {
-                ContainerTelemetry.LogExecution(
-                    image: "native-fallback",
-                    tool: executableName,
-                    durationSeconds: elapsedSeconds,
-                    exitCode: process.ExitCode,
-                    imageDigest: "host-native",
-                    wasCancelled: ct.IsCancellationRequested,
-                    dockerRunCommand: $"[Native] {resolvedExecutable} {args}",
-                    maxEntries: maxEntries,
-                    errorMessage: success ? null : "Native fallback execution failed."
-                );
-            }
-            catch (Exception telemetryEx) when (telemetryEx is not OutOfMemoryException)
-            {
-                System.Diagnostics.Debug.WriteLine($"Telemetry logging failed: {telemetryEx.Message}");
-            }
-
+            LogRun(executableName, resolvedExecutable, args, elapsedSeconds, process.ExitCode, ct.IsCancellationRequested,
+                success ? null : "Native fallback execution failed.");
             return (success, finalOutput);
         }
         catch (Exception ex)
         {
             var errMsg = $"[Docker SDK Fallback Error] Native execution failed for '{resolvedExecutable}': {ex.Message}";
-            if (ex is OperationCanceledException)
+            var cancelled = ex is OperationCanceledException;
+            if (cancelled)
             {
                 outcome?.RecordCancellation();
                 // The strategy reports the cancellation to the host; this notice is a diagnostic, not output of the tool.
@@ -206,7 +182,41 @@ internal sealed class NativeFallbackExecutor
                 SafeInvoke(() => command.ErrorHandler?.Invoke(errMsg));
             }
             ContainerTelemetry.TrackError("DockerExecutionStrategy", $"Native fallback execution failed for '{resolvedExecutable}'", ex);
+            // A run that was cancelled or could not start is recorded too, as a container run is.
+            LogRun(executableName, resolvedExecutable, args, stopwatch.Elapsed.TotalSeconds, -1, cancelled,
+                cancelled ? "Operation cancelled." : "Native fallback execution failed.");
             return (false, errMsg);
+        }
+    }
+
+    private void LogRun(string executableName, string resolvedExecutable, string args, double elapsedSeconds, long exitCode,
+        bool wasCancelled, string? errorMessage)
+    {
+        // Mirror the container path's retention semantics: "Unlimited" (and the opted-out
+        // "None") map to 0, which disables trimming (maxEntries > 0 gates the trim). A
+        // numeric value is the entry cap; anything unparseable falls back to 100.
+        var retentionStr = _settings.SafeGetSetting<string>(ContainerExtensionModule.TelemetryRetentionSetting, "25");
+        var maxEntries = string.Equals(retentionStr, "Unlimited", StringComparison.Ordinal) ? 0
+            : string.Equals(retentionStr, "None", StringComparison.Ordinal) ? 0
+            : int.TryParse(retentionStr, out var parsedRetention) ? parsedRetention : 100;
+
+        try
+        {
+            ContainerTelemetry.LogExecution(
+                image: "native-fallback",
+                tool: executableName,
+                durationSeconds: elapsedSeconds,
+                exitCode: exitCode,
+                imageDigest: "host-native",
+                wasCancelled: wasCancelled,
+                dockerRunCommand: $"[Native] {resolvedExecutable} {args}",
+                maxEntries: maxEntries,
+                errorMessage: errorMessage
+            );
+        }
+        catch (Exception telemetryEx) when (telemetryEx is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Telemetry logging failed: {telemetryEx.Message}");
         }
     }
 }
