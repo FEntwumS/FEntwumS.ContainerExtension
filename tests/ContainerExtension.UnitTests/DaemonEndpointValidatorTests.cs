@@ -95,8 +95,10 @@ public sealed class DaemonEndpointValidatorTests
     {
         // The request goes through the opener that the credentials install in Docker.DotNet's handler, to a
         // pipe that does not exist, as when Docker Desktop is not running. The cancellation stands in for the
-        // request timeout and only ends the wait of an opener without a limit.
-        var endpoint = new Uri($"npipe://./pipe/missing-{Guid.NewGuid():N}");
+        // request timeout and only ends the wait of an opener without a limit. Off Windows, .NET puts a pipe at
+        // the temp folder + "CoreFxPipe_" + its name and refuses a path over 104 characters, so the pipe names of
+        // these tests are short enough for a long TMPDIR too.
+        var endpoint = new Uri($"npipe://./pipe/missing-{Guid.NewGuid().ToString("N")[..8]}");
         using var configuration = new DockerClientConfiguration(endpoint, new DaemonEndpointValidator.SecureNamedPipeCredentials(endpoint));
         using var client = configuration.CreateClient();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -110,7 +112,7 @@ public sealed class DaemonEndpointValidatorTests
     {
         // The API version negotiation records an error unless a failure reads as an offline daemon. A pipe that
         // nobody serves is the offline daemon of a Windows host, so its failure must read so.
-        var endpoint = new Uri($"npipe://./pipe/missing-{Guid.NewGuid():N}");
+        var endpoint = new Uri($"npipe://./pipe/missing-{Guid.NewGuid().ToString("N")[..8]}");
         using var configuration = new DockerClientConfiguration(endpoint, new DaemonEndpointValidator.SecureNamedPipeCredentials(endpoint));
         using var client = configuration.CreateClient();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -126,7 +128,7 @@ public sealed class DaemonEndpointValidatorTests
     public async Task ProbeNamedPipeServer_PipeNobodyServes_ReadsAsNotServed()
     {
         // As when Docker Desktop is not running: the connect gives up, which says nothing about who would serve the pipe.
-        var check = await DaemonEndpointValidator.ProbeNamedPipeServerAsync($"missing-{Guid.NewGuid():N}", 200, TestContext.Current.CancellationToken);
+        var check = await DaemonEndpointValidator.ProbeNamedPipeServerAsync($"missing-{Guid.NewGuid().ToString("N")[..8]}", 200, TestContext.Current.CancellationToken);
 
         Assert.Equal(DaemonEndpointValidator.NamedPipeCheck.NotServed, check);
     }
@@ -138,7 +140,7 @@ public sealed class DaemonEndpointValidatorTests
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => DaemonEndpointValidator.ProbeNamedPipeServerAsync($"missing-{Guid.NewGuid():N}", 200, cancellation.Token));
+            () => DaemonEndpointValidator.ProbeNamedPipeServerAsync($"missing-{Guid.NewGuid().ToString("N")[..8]}", 200, cancellation.Token));
     }
 
     [Fact]

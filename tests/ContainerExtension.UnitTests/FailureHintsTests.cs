@@ -132,7 +132,7 @@ public sealed class FailureHintsTests : IDisposable
         // As on Windows with the default settings and Docker Desktop not running: the check is bypassed, so only the
         // connect finds that nobody serves the pipe. No daemon is needed, the connect gives up on every platform.
         using var provider = new E2ETestServiceProvider();
-        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"npipe://./pipe/missing-{Guid.NewGuid():N}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"npipe://./pipe/missing-{Guid.NewGuid().ToString("N")[..8]}");
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.BypassNamedPipeCheckSetting, true);
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
         using var strategy = new DockerExecutionStrategy(provider);
