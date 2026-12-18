@@ -4,8 +4,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](License.md)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 
-A [OneWare Studio](https://github.com/one-ware/OneWare) plugin that runs FPGA toolchains (GHDL, Yosys,
-nextpnr, gmpack, Icarus, Verilator, SymbiYosys) inside containers without changing the user's workflow.
+A [OneWare Studio](https://github.com/one-ware/OneWare) extension that runs the open-source FPGA toolchains
+of the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (GHDL, Yosys, nextpnr, gmpack, Icarus,
+Verilator, SymbiYosys) inside Docker or Podman containers without changing the user's workflow.
 It plugs into OneWare's pluggable tool-execution strategy, maps the project into a container, runs the
 tool there with its paths mapped into the container, and streams output back to the IDE, so a build
 behaves identically across machines with no host toolchain install.
