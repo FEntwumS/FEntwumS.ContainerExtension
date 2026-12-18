@@ -23,8 +23,9 @@ Contributions are welcome. This document describes how to build, test, and submi
    `.github/workflows/publish.yml`, which builds the release archive and its SBOM, attests the archive's
    build provenance and attaches the archive, `compatibility.txt` and the SBOM to the release, and leaves
    the release notes as they are.
-4. Move `dev` forward to the merge commit on `main`, so that both branches name the same commit and the
-   next release starts from it.
+4. Leave `dev` where it is. The merge commit on `main` has the same content as `dev`, so `dev` is one
+   commit behind `main` and lacks nothing; changes reach `dev` only by pull request, and the next
+   release's pull request from `dev` to `main` carries the merge commit along.
 
 ## Prerequisites
 
