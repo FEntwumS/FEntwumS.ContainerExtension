@@ -17,7 +17,7 @@ OneWare Studio* by Mert Torun at TH Köln (2026), openly available at
 [https://doi.org/10.57683/EPUB-3597](https://doi.org/10.57683/EPUB-3597). The code has changed since the
 thesis was submitted.
 
-![Icon](Icon.svg)
+![Project icon: a container ship on blue water carrying stacks of coloured shipping containers and a dark tile with the letter E](Icon.svg)
 
 ## Installation
 
@@ -40,7 +40,7 @@ Container Dashboard, or with [`docker/build_oss_cad_suite.sh`](docker/build_oss_
 Each top-level directory carries its own README with the detail; this is the map.
 
 | Path | Contents |
-|---|---|
+| --- | --- |
 | [`src/`](src/README.md) | The plugin assemblies. `ContainerExtension` is the core: `IToolExecutionStrategy`/`DockerExecutionStrategy`, the registry client, settings, telemetry, and the Avalonia Docker dashboard (`net10.0`, `IsAotCompatible`, source-generated JSON and regex). |
 | [`tests/`](tests/README.md) | `ContainerExtension.UnitTests` (xUnit: validators, command building, path mapping, telemetry, registry parsing, SSRF guards, plus gated container E2E). |
 | [`docker/`](docker/README.md) | Build inputs for the hardened `fentwums/oss-cad-suite` toolchain image: the digest-pinned `Dockerfile`, `build_oss_cad_suite.sh`, and `pull_all_images.sh`. |
@@ -174,7 +174,7 @@ flowchart TD
 ## Supported container runtimes
 
 | Runtime | Endpoint | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Docker | `/var/run/docker.sock`, `~/.docker/run/docker.sock`; on Linux also `~/.docker/desktop/docker.sock` (Docker Desktop) and `/run/user/{uid}/docker.sock` (rootless) | Probed first |
 | Podman | `/run/user/{uid}/podman/podman.sock`, podman-machine | Rootless |
 | OrbStack / Colima | per-runtime sockets | Probed via a priority list |
