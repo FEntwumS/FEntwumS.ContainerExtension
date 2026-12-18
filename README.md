@@ -17,7 +17,7 @@ OneWare Studio* by Mert Torun at TH Köln (2026), openly available at
 [https://doi.org/10.57683/EPUB-3597](https://doi.org/10.57683/EPUB-3597). The code has changed since the
 thesis was submitted.
 
-![Icon](Icon.svg)
+![Project icon: a container ship on blue water carrying stacks of coloured shipping containers and a dark tile with the letter E](Icon.svg)
 
 ## Installation
 
