@@ -1913,6 +1913,9 @@ internal sealed class E2EMockSettingsService : ISettingsService
     public IObservable<T> GetSettingObservable<T>(string key) => System.Reactive.Linq.Observable.Empty<T>();
     public void Load(string path) { }
     public void Save(string path, bool overrideExisting) { }
+    // ISettingsService has this member from OneWare.Essentials 1.0.47 on; the double carries it already, so it
+    // builds against the 1.0.45 floor and against a raised one.
+    public void SaveValues(string path, IReadOnlyDictionary<string, object?> values, bool autoSave = true) { }
     public void WhenLoaded(Action action) { }
     public void Reset(string key) { }
     public void ResetAll() { }
