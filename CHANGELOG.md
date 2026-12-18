@@ -4,6 +4,29 @@ All notable changes to the OneWare Container Extension are documented here.
 This format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.7] - 2026-12-18
+
+Builds the toolchain image from OSS CAD Suite 2026-12-18, builds the extension with the .NET SDK 10.0.405 of the security release .NET 10.0.16, keeps the release notes of a GitHub release when the publish workflow attaches the release files, and lets Dependabot propose new .NET SDK releases. It also updates the build-time analyzers, the CodeQL action and the mutation testing tool, names Docker, Podman and the OSS CAD Suite in the README and the citation file, and checks the extension against the newest OneWare Studio. How the extension runs a tool does not change. OneWare Studio 1.0.45 or later is still required.
+
+### Changed
+
+- The toolchain image is built from the OSS CAD Suite release 2026-12-18 instead of 2026-11-28, the release that Build Local Image offers as `Pinned 2026-12-18 (recommended)`; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The `oss-cad-suite-build` submodule points at the commit of that release, seven commits after the one of 2026-11-28. By the upstream build rules, `nextpnr-machxo2` is now part of `nextpnr-himbaechel` and no longer a program of its own, SymbiYosys's `super_prove` runs on Python 3, and the Python 2 library is no longer shipped; the tarball itself was not opened for this release.
+- The extension is built with the .NET SDK 10.0.405 instead of 10.0.404, the SDK of .NET 10.0.16, a security release of 2026-12-08; `global.json` still disables roll-forward. The SDK brings `Microsoft.NET.ILLink.Tasks` in at 10.0.16 instead of 10.0.15, and the lock file of the extension follows it.
+- The build-time analyzer Meziantou.Analyzer is updated from 3.0.355 to 3.0.357. It does not ship with the extension.
+- CI uses the CodeQL action v4.39.7 instead of v4.39.6, with the CodeQL bundle 2.27.7. That release of the action addresses the advisory GHSA-r4rr-x8p7-qv2x.
+- The mutation testing tool `dotnet-stryker` is updated from 4.14.2 to 5.2.0. The breaking changes of 5.0.0 concern MSTest projects and solution configurations; the tests here use xunit.v3.
+- Dependabot proposes new patch and minor releases of the .NET SDK pinned in `global.json`, daily and towards `dev`. A new major SDK is not proposed, since the extension targets the .NET version OneWare Studio runs on.
+- The opening paragraph of the README names Docker, Podman and the OSS CAD Suite, and `CITATION.cff` carries the keywords `podman`, `oss-cad-suite`, `vhdl` and `verilog`.
+- The extension is still built against OneWare.Essentials 1.0.45. OneWare Studio 1.0.48 is the newest release and OneWare.Essentials 1.0.47 the newest package; of the interfaces the extension uses, only `ISettingsService` changed since 1.0.45, by the member `SaveValues`. The extension calls that interface and implements none of it, and it builds without warnings against OneWare.Essentials 1.0.47.
+
+### Fixed
+
+- The release notes of a GitHub release stay after the publish workflow has attached the release files. The workflow runs when a release is published and updates that release; it sent an empty body with the update, which replaced notes written at publication. It now leaves the body alone. Run against a stand-in of the GitHub API, the release action of the workflow sent an empty body before the fix and none after it. Releases carry notes for users from this release on, and the release flow of the contributing guide says so.
+
+### Tests
+
+- The four test doubles of `ISettingsService` carry the member `SaveValues`, so the tests build against OneWare.Essentials 1.0.47 as well as against 1.0.45. Against 1.0.47 they did not compile before.
+
 ## [1.2.6] - 2026-12-15
 
 Records a run of the native fallback that was cancelled or could not start in the Execution History, tries every allowed address of a registry before its tag lookup fails, treats the name Podman gives a local build of the toolchain image as the build-only image, and keeps the named-pipe tests within the socket path limit of macOS. It also builds the toolchain image on the digest that `ubuntu:26.04` named on 2026-12-15, updates the build-time analyzers, the test SDK and the CodeQL action, and stops CI from cloning the toolchain submodule and from setting up QEMU for the image build. OneWare Studio 1.0.45 or later is still required.
