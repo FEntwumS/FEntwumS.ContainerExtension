@@ -27,6 +27,15 @@ Contributions are welcome. This document describes how to build, test, and submi
    commit behind `main` and lacks nothing; changes reach `dev` only by pull request, and the next
    release's pull request from `dev` to `main` carries the merge commit along.
 
+## Dependabot security updates
+
+Dependabot opens its version updates against `dev`, as `.github/dependabot.yml` sets. Its security updates
+always target the default branch `main`, so they are never merged there: their change is made again on a
+branch into `dev`. Because `dependabot.yml` sets `target-branch`, its `ignore` entries do not apply to
+security updates either. A security update of a package the OneWare host provides (`OneWare.Essentials`,
+`Avalonia`, `Avalonia.Themes.Fluent`, `System.IO.Pipelines`, `Microsoft.Extensions.DependencyInjection`)
+is checked against the version the targeted host bundles before it is made.
+
 ## Prerequisites
 
 - .NET SDK 10 (see `global.json` for the pinned version).
