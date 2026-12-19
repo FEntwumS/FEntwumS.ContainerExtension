@@ -15,18 +15,10 @@ Installation, configuration, and a first containerized build with the Container 
 
 ### From Source
 
-```bash
-# Clone the repository
-git clone --recurse-submodules https://github.com/FEntwumS/FEntwumS.ContainerExtension.git
-cd FEntwumS.ContainerExtension
-
-# Build the plugin
-dotnet build -c Release
-
-# Deploy to OneWare Studio
-cp -r src/ContainerExtension/bin/Release/net10.0/* \
-  ~/OneWareStudio/Packages/Plugins/ContainerExtension/
-```
+To build the extension from source and install it into OneWare Studio, follow the contributing guide,
+under [Local test](https://github.com/FEntwumS/FEntwumS.ContainerExtension/blob/main/CONTRIBUTING.md#local-test).
+Its steps build the extension the way the release does and name the plugin folder on macOS, Linux and
+Windows.
 
 ### From the OneWare Package Manager
 

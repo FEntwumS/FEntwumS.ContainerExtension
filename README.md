@@ -38,7 +38,7 @@ Container Dashboard, or with [`docker/build_oss_cad_suite.sh`](docker/build_oss_
 
 ## Repository layout
 
-Each top-level directory carries its own README with the detail; this is the map.
+Each of `src/`, `tests/` and `docker/` has its own README with the details; this table is the overview.
 
 | Path | Contents |
 | --- | --- |

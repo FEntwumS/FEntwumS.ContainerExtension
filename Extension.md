@@ -29,7 +29,7 @@ or requiring a host toolchain install.
 2. Ensure a container engine (Docker, Podman, OrbStack, or Colima) is running.
 3. Build the toolchain image once: open View > Tool Windows > Container Dashboard, choose Build Local
    Image and click Build. The image is not published to any registry, so it cannot be pulled.
-4. Open Settings > Binary Management > Container Engine to configure.
+4. Open Extras > Settings > Binary Management > Container Engine to configure the extension.
 5. Under Binary Management > Execution Strategy, select `DockerExecutionStrategy` for each tool that should run in a container.
 
 Developed by Mert Torun as part of a Master's thesis at TH Köln (2026), openly available at

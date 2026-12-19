@@ -52,7 +52,7 @@ body:
     id: version
     attributes:
       label: OneWare Studio and extension version
-      placeholder: e.g. Studio 1.2.0 / Extension 1.0.0
+      placeholder: e.g., Studio 1.0.48 / Extension 1.2.7
     validations:
       required: true
   - type: textarea

@@ -45,7 +45,7 @@ Fixes #xxx
 
 ### 5. Native AOT Compliance
 
-- [ ] I have avoided using dynamic reflection or dynamic JSON deserialization that violates AOT compilation.
+- [ ] I have avoided reflection and dynamic JSON deserialization that break AOT compatibility (see Code style in `CONTRIBUTING.md` for the one exception).
 
 ### 6. Security Sandboxing
 
