@@ -22,7 +22,7 @@ This project executes user-specified FPGA toolchains inside Docker or Podman con
 
 If you discover a security vulnerability, please report it privately instead of opening a public issue: through [GitHub's private vulnerability reporting](https://github.com/FEntwumS/FEntwumS.ContainerExtension/security/advisories/new), or by emailing **<info@mtorun0x7cd.com>**.
 
-You should receive an acknowledgement within **48 hours**. Critical issues affecting container isolation or credential exposure will be prioritized for immediate out-of-band patches.
+You should receive an acknowledgement within **48 hours**. Critical issues affecting container isolation or credential exposure are fixed first, in a patch release.
 
 ## Scope & Threat Model
 
