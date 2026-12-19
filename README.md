@@ -26,8 +26,9 @@ thesis was submitted.
   nothing, add the extension's manifest as a package source first; the
   [getting-started guide](docs/articles/getting-started.md) gives the link. The plugin ships as a managed
   `net10.0` assembly; OneWare provides the runtime.
-- **Side-load a local build:** publish the plugin and copy it into the OneWare plugins directory
-  (`~/OneWareStudio/Packages/Plugins/` on Linux/macOS). See [docs/articles/getting-started.md](docs/articles/getting-started.md).
+- **Side-load a local build:** build the plugin and copy it into OneWare Studio's plugin folder
+  (`~/OneWareStudio/Packages/Plugins/` on Linux and macOS). [Local test](CONTRIBUTING.md#local-test)
+  gives the steps, the folder on Windows included.
 
 OneWare Studio 1.0.45 or later is required; the plugin is built against OneWare.Essentials 1.0.45 and
 implements the tool-execution strategy interface that OneWare introduced in 1.0.40. A running container

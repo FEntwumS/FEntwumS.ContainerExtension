@@ -56,6 +56,30 @@ Container E2E tests (`tests/ContainerExtension.UnitTests`, marked `[FactIfNoCI]`
 [Running the container tests](#running-the-container-tests) lists what they need locally. Mutation testing
 is available via `dotnet stryker` (configured through `dotnet-tools.json`).
 
+## Local test
+
+1. Install the .NET SDK that `global.json` pins, 10.0.405 today. The pin has `rollForward: disable`, so
+   another patch release fails before the build starts.
+2. Build `dev` the way the release does:
+
+   ```bash
+   git switch dev && git pull
+   dotnet build src/ContainerExtension/ContainerExtension.csproj -c Release -o publish -warnaserror -p:RestoreLockedMode=true
+   ```
+
+3. Close OneWare Studio and copy the contents of `publish/` into the plugin folder
+   `OneWareStudio/Packages/Plugins/ContainerExtension` in the home folder: `~/OneWareStudio/...` on macOS
+   and Linux, `%USERPROFILE%\OneWareStudio\...` on Windows. When `ONEWARE_DIR` is set, the folder lies
+   under it instead. Then start OneWare Studio again.
+4. Run the tests without the container tests, as CI does:
+
+   ```bash
+   GITHUB_ACTIONS=true dotnet test OneWare.ContainerExtension.slnx -c Release
+   ```
+
+   With `GITHUB_ACTIONS=true` the tests marked `[FactIfNoCI]` are skipped, so no container engine and no
+   fixtures are needed.
+
 ## Running the container tests
 
 The container tests start real containers and are skipped under CI. Locally they need four things:
