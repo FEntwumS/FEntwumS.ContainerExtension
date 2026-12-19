@@ -68,8 +68,8 @@ is available via `dotnet stryker` (configured through `dotnet-tools.json`).
 
 3. Close OneWare Studio and copy the contents of `publish/` into the plugin folder
    `OneWareStudio/Packages/Plugins/ContainerExtension` in the home folder: `~/OneWareStudio/...` on macOS
-   and Linux, `%USERPROFILE%\OneWareStudio\...` on Windows. When `ONEWARE_DIR` is set, the folder lies
-   under it instead. Then start OneWare Studio again.
+   and Linux, `%USERPROFILE%\OneWareStudio\...` on Windows. When `ONEWARE_DIR` is set, the folder is
+   `$ONEWARE_DIR/Packages/Plugins/ContainerExtension` instead. Then start OneWare Studio again.
 4. Run the tests without the container tests, as CI does:
 
    ```bash
