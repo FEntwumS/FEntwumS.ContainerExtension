@@ -130,7 +130,7 @@ On Windows the daemon is reached over the named pipe; the connection path is val
 ## Building and testing
 
 ```bash
-git clone --recurse-submodules https://github.com/FEntwumS/FEntwumS.ContainerExtension.git
+git clone https://github.com/FEntwumS/FEntwumS.ContainerExtension.git
 cd FEntwumS.ContainerExtension
 
 dotnet format OneWare.ContainerExtension.slnx --verify-no-changes

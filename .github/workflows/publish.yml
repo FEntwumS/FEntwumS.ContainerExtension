@@ -23,7 +23,7 @@ jobs:
       attestations: write
     steps:
       # No submodules: this job builds src/ContainerExtension only, and the one path it takes from
-      # docker/ is the Dockerfile, which is tracked here rather than in the toolchain submodule.
+      # docker/ is the Dockerfile, which is tracked here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
