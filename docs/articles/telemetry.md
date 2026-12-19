@@ -50,7 +50,7 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 
 - **Export**: Click **Export Telemetry** in the dashboard to save a copy
 - **Clear**: Click **Clear Recents** to delete all entries
-- **Retention**: Configure it with the **Telemetry Retention** setting (None/25/50/100/250/500/1000/Unlimited); a log over 10 MB is cut to its newest 200 entries, one over 50 MB to its newest 50, whatever the setting
+- **Retention**: Configure it with the **Telemetry Retention** setting (None/25/50/100/250/500/1000/Unlimited); a log over 10 MiB is cut to its newest 200 entries, one over 50 MiB to its newest 50, whatever the setting
 
 ## Troubleshooting
 

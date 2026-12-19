@@ -26,7 +26,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 
 | Setting | Type | Default | Description |
 | ------- | ---- | ------- | ----------- |
-| Memory Limit | Slider (512 MB step) | 0 (no limit) | Container memory cap. Auto-detects host max. When set, must be at least 512 MB |
+| Memory Limit | Slider (512 MiB step) | 0 (no limit) | Container memory cap. Auto-detects host max. When set, must be at least 512 MiB |
 | CPU Cores Limit | Slider (0.5 core step) | 0 (no limit) | Container CPU cap. Auto-detects host max. When set, must be at least 0.1 cores |
 | Execution Timeout | Slider | 0 (no timeout) | Kill container after N minutes |
 
@@ -55,7 +55,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | ------- | ---- | ------- | ----------- |
 | Log Level | ComboBox | `Errors Only` | `Off`, `Errors Only`, `Info`, `Verbose`. Defaults to `Errors Only` (privacy-by-default); `Verbose` adds SDK messages and stack traces. It also decides which runs the telemetry records: see [Telemetry](telemetry.md#execution-telemetry) |
 | Show Timestamps in Logs | CheckBox | On | Prepend `[HH:mm:ss.fff]` to SDK log messages |
-| Telemetry Retention | ComboBox | `25` | Max entries: `None`, `25`, `50`, `100`, `250`, `500`, `1000`, `Unlimited`. Defaults to `25` (privacy-by-default); `None` opts out and **purges** existing history. `Unlimited` sets no count, but the size cap stays: a log over 10 MB is cut to its newest 200 entries, one over 50 MB to its newest 50 |
+| Telemetry Retention | ComboBox | `25` | Max entries: `None`, `25`, `50`, `100`, `250`, `500`, `1000`, `Unlimited`. Defaults to `25` (privacy-by-default); `None` opts out and **purges** existing history. `Unlimited` sets no count, but the size cap stays: a log over 10 MiB is cut to its newest 200 entries, one over 50 MiB to its newest 50 |
 | Dashboard Refresh | ComboBox | `Manual` | Auto-refresh: `Manual`, `2s`, `5s`, `10s`, `15s`, `30s`, `60s`, `120s` |
 
 ## Per-Tool Image Overrides
