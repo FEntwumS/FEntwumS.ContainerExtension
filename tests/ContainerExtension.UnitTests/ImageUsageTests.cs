@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using Xunit;

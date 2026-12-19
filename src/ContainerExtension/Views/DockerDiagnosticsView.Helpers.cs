@@ -1,15 +1,4 @@
-using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
 using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Threading;
-using CommunityToolkit.Mvvm.Input;
 
 namespace ContainerExtension.Views;
 

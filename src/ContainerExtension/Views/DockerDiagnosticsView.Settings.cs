@@ -3,9 +3,6 @@
 // best-effort catch blocks).
 #pragma warning disable MA0004, MA0006, S108
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;

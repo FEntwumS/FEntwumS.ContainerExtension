@@ -4,12 +4,6 @@
 // empty best-effort catch blocks.
 #pragma warning disable MA0004, MA0006, S108
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -21,7 +15,6 @@ using OneWare.Essentials.Services;
 using OneWare.Essentials.Models;
 using Avalonia.Threading;
 using Avalonia.Automation;
-using Avalonia.Platform.Storage;
 
 namespace ContainerExtension.Views;
 

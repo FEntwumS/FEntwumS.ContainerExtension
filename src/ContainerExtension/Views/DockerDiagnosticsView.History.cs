@@ -1,18 +1,12 @@
 // MA0004 (ConfigureAwait) is suppressed file-wide: Avalonia UI code whose awaits must resume on the UI thread.
 #pragma warning disable MA0004
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
 using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using System.Collections.Generic;
 using CommunityToolkit.Mvvm.Input;
 namespace ContainerExtension.Views;
 

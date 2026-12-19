@@ -14,10 +14,13 @@
              on the .NET 10 SDK refuses to run in VSTest mode. Stay on VSTest until the move to the
              platform, which also changes global.json and the CI test step. -->
         <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+        <!-- The build reports unnecessary using directives (IDE0005) only when it writes a documentation file -->
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <!-- CS1591: Test classes and methods carry no XML documentation comments -->
         <!-- CA1707: Underscored test names are standard xUnit convention -->
         <!-- CA1016: Assembly version is not required for test projects -->
         <!-- CA1849: Test fixtures use synchronous file and process I/O by design; async offers no value here -->
-        <NoWarn>$(NoWarn);CA1707;CA1016;IL2026;IL3050;IL2075;CA1849</NoWarn>
+        <NoWarn>$(NoWarn);CS1591;CA1707;CA1016;IL2026;IL3050;IL2075;CA1849</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

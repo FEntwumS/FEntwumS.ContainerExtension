@@ -1,11 +1,4 @@
-using System;
 using System.Collections.Concurrent;
-using System.IO;
-using System.Linq;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using OneWare.Essentials.ToolEngine;
 using Xunit;
