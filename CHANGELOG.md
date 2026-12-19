@@ -6,20 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Versions 1.0.4 to 1.0.6 were neither tagged nor released. Versions 1.0.7 and 1.0.8 were tagged but not released: they were tagged while the project file still said 1.0.6, and the release workflow took the release's version from the project file, so it built no release for them. Release 1.0.9 fixed the workflow and is the first release after 1.0.3.
+## [1.2.8] - 2026-12-19
+
+Shows every memory value of the Container Dashboard in KiB, MiB and GiB with a decimal point, like the image and disk sizes, and has CI analyze the GitHub Actions workflows with CodeQL and scan the default branch every week. It also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer, names GitHub's private vulnerability reporting form in the security policy, describes a local test of `dev` in the contributing guide, and corrects the documentation where it no longer matched the code. How the extension runs a tool does not change. OneWare Studio 1.0.45 or later is still required.
+
+A note on the 1.0.x versions: versions 1.0.4 to 1.0.6 were neither tagged nor released. Versions 1.0.7 and 1.0.8 were tagged but not released: they were tagged while the project file still said 1.0.6, and the release workflow took the release's version from the project file, so it built no release for them. Release 1.0.9 fixed the workflow and is the first release after 1.0.3.
 
 ### Changed
 
 - The Container Dashboard shows total memory, container RAM and the peak memory of the run history in KiB, MiB and GiB with a decimal point, like the image and disk sizes. Previously, memory values were shown in KB, MB and GB with the decimal separator of the current culture, although they were computed in units of 1024 as well.
 - CI runs a second CodeQL analysis over the GitHub Actions workflows, and a weekly scheduled run of the workflow applies new CodeQL queries to the default branch.
+- The build-time analyzer Meziantou.Analyzer is updated from 3.0.357 to 3.0.358. It does not ship with the extension.
+
+### Removed
+
+- Code that the extension did not use: `GitHubReleaseClient.GetLatestReleaseTagAsync`, whose only caller was a test that called the live GitHub API and was skipped in CI, the members `DockerConnectionProvider.IsConnected`, `DockerToolConsole.CurrentLevelRank` and `UIBuilderHelpers.SmallFontSize`, two Avalonia settings of the project file that applied to no file, and a skipped test helper that printed the tool types of an installed OneWare Studio.
 
 ### Documentation
 
 - `SECURITY.md` names GitHub's private vulnerability reporting form beside the mail address, and the security link of the issue templates opens that form instead of the policy page.
 - The contributing guide says how Dependabot's security updates, which always target `main`, reach `dev`, and describes a local test of `dev`: the SDK that `global.json` pins, a build like the release's, the plugin folder on macOS, Linux and Windows, and the tests without a container engine. The README and the getting-started guide link to it for a build from source.
-- The README, the package description and the getting-started guide no longer advise restarting OneWare Studio after the install, which no supported version needs. The README and the getting-started guide summarize the workspace mount and link to Workspace Access in the configuration guide for the full rules.
+- The README, the package description and the getting-started guide no longer advise restarting OneWare Studio after the install; no supported version needs that restart. The README and the getting-started guide summarize the workspace mount and link to Workspace Access in the configuration guide for the full rules.
 - The README's project icon has an alt text that describes the image.
-- The documentation, the issue and pull request templates and the past changelog entries use American spelling and the same terms throughout. Statements that no longer matched the code are corrected: the telemetry guide says that runs through the native fallback are recorded too, the guides give the memory limit and the telemetry size caps in MiB, the Apple Silicon note names Rosetta 2 and QEMU as the emulators, the per-tool image example is a valid image reference, and the getting-started guide links to the contributing guide's local test instead of its own build steps.
+- The documentation, the issue and pull request templates and the past changelog entries are revised for American spelling and consistent terms. Statements that no longer matched the code are corrected: the telemetry guide says that runs through the native fallback are recorded too, the guides give the memory limit and the telemetry size caps in MiB, the Apple Silicon note names Rosetta 2 and QEMU as the emulators, the per-tool image example is a valid image reference, and the getting-started guide links to the contributing guide's local test instead of its own build steps.
 
 ## [1.2.7] - 2026-12-18
 

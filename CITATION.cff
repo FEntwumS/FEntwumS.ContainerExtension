@@ -11,8 +11,8 @@ authors:
     given-names: Mert
     email: info@mtorun0x7cd.com
     affiliation: Technische Hochschule Köln
-date-released: "2026-12-18"
-version: "1.2.7"
+date-released: "2026-12-19"
+version: "1.2.8"
 license: MIT
 repository-code: "https://github.com/FEntwumS/FEntwumS.ContainerExtension"
 keywords:
