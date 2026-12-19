@@ -755,7 +755,7 @@ public partial class DockerDiagnosticsView
                         cpu = (cpuDelta / systemDelta) * stats.CPUStats.OnlineCPUs * 100.0;
                     }
                 }
-                var ramStr = FormatBytes((long)mem);
+                var ramStr = ByteSize.Format((long)mem);
                 var statsText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{cpu:F1}% CPU / {ramStr}");
                 state.View._liveStats[state.ContainerId] = statsText;
 

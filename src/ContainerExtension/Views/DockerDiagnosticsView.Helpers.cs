@@ -10,7 +10,6 @@ public partial class DockerDiagnosticsView
 {
     private static readonly string CachedUserProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private static readonly string CachedDesktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-    private static readonly string[] MetricUnits = { "B", "KB", "MB", "GB", "TB" };
 
     /// <summary>Truncates a string to <paramref name="maxLen"/> characters, appending "..." if needed.</summary>
     private static string Truncate(string? s, int maxLen) =>
@@ -39,16 +38,6 @@ public partial class DockerDiagnosticsView
         var fallback = Path.Combine(CachedUserProfile, ".oneware", "exports");
         Directory.CreateDirectory(fallback);
         return fallback;
-    }
-
-    /// <summary>Formats a byte count as a human-readable size string (e.g. "1.2 GB").</summary>
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 0) return "unknown";
-        double size = bytes;
-        int i = 0;
-        while (size >= 1024 && i < MetricUnits.Length - 1) { size /= 1024; i++; }
-        return string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{size:F1} {MetricUnits[i]}");
     }
 
     /// <summary>Formats a <see cref="DateTime"/> as a relative time string (e.g. "3h ago", "5d ago").</summary>

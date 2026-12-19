@@ -296,7 +296,7 @@ public partial class DockerDiagnosticsView
                         ramMax = ramValues[i];
                     }
                 }
-                trendsData.Children.Add(new TextBlock { Text = $"RAM: {FormatBytes((long)ramMax)} peak  [{CreateSparkline(ramValues, ramCount)}]", FontFamily = MonoFont, FontSize = 11, Foreground = FontColor, TextWrapping = TextWrapping.Wrap });
+                trendsData.Children.Add(new TextBlock { Text = $"RAM: {ByteSize.Format((long)ramMax)} peak  [{CreateSparkline(ramValues, ramCount)}]", FontFamily = MonoFont, FontSize = 11, Foreground = FontColor, TextWrapping = TextWrapping.Wrap });
             }
 
             if (trendsData.Children.Count > 0)
@@ -361,7 +361,7 @@ public partial class DockerDiagnosticsView
         var imageShort = Truncate(entry.Image ?? "", 24);
 
         var peakRamLabel = entry.PeakMemoryBytes.HasValue
-          ? (entry.OomKilled ? "OOM " : "") + FormatBytes(entry.PeakMemoryBytes.Value)
+          ? (entry.OomKilled ? "OOM " : "") + ByteSize.Format(entry.PeakMemoryBytes.Value)
           : "—";
         var maxCpuLabel = entry.MaxCpuPercent.HasValue && entry.MaxCpuPercent.Value > 0.0
           ? $"{entry.MaxCpuPercent.Value:F1}%"
