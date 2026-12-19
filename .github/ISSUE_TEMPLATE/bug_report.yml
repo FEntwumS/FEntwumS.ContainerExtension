@@ -18,7 +18,7 @@ body:
   - type: textarea
     id: reproduction
     attributes:
-      label: To Reproduce
+      label: To reproduce
       description: Steps to reproduce the behavior.
     validations:
       required: true
@@ -31,17 +31,17 @@ body:
   - type: input
     id: os
     attributes:
-      label: Host Environment
-      placeholder: e.g. Windows 11 23H2, macOS ARM Sonoma, Ubuntu 24.04 LTS
+      label: Host environment
+      placeholder: e.g., Windows 11 23H2, macOS Sonoma on Apple Silicon, Ubuntu 24.04 LTS
     validations:
       required: true
   - type: dropdown
     id: daemon
     attributes:
-      label: Container Engine
+      label: Container engine
       options:
         - Docker Desktop
-        - Podman (Rootless)
+        - Podman (rootless)
         - Colima
         - Rancher Desktop
         - OrbStack
@@ -51,12 +51,12 @@ body:
   - type: input
     id: version
     attributes:
-      label: OneWare Studio / Extension Version
+      label: OneWare Studio and extension version
       placeholder: e.g. Studio 1.2.0 / Extension 1.0.0
     validations:
       required: true
   - type: textarea
     id: additional
     attributes:
-      label: Execution Telemetry & Security Context
-      description: Paste relevant `jsonl` logs or screenshots here. Ensure no sensitive tokens are included.
+      label: Execution telemetry and security context
+      description: Paste relevant `jsonl` logs or screenshots here. Make sure they contain no tokens or other secrets.

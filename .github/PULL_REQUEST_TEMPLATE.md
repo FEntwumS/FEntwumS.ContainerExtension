@@ -2,7 +2,7 @@
 
 ## Describe your changes
 
-Please include a summary of the change and which issue is fixed.
+Summarize the change and name the issue it fixes.
 
 ## Issue ticket number and link
 
@@ -10,9 +10,9 @@ Fixes #xxx
 
 ## Type of change
 
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Bug fix (non-breaking change that fixes an issue)
+- [ ] New feature (non-breaking change that adds functionality)
+- [ ] Breaking change (fix or feature that would cause existing functionality to stop working as expected)
 - [ ] Documentation update
 - [ ] Security hardening / Infrastructure update
 
@@ -29,7 +29,7 @@ Fixes #xxx
 
 - [ ] I have verified that all UI modifications from background tasks/timers run on `Dispatcher.UIThread`.
 - [ ] I have ensured thread-safe access to cached models using atomic locking patterns.
-- [ ] I have utilized cancel-safe async logic and avoided finally-block cancellation leaks.
+- [ ] I have used cancellation-safe async code and avoided cancellation leaks in `finally` blocks.
 
 ### 3. Memory & Resource Management
 
@@ -37,7 +37,7 @@ Fixes #xxx
 - [ ] I have used weak references (`WeakReference<T>`) for transient/modal control tracking.
 - [ ] I have verified that all rented arrays (e.g. `ArrayPool<T>`) are cleared and returned in `finally` blocks.
 
-### 4. Nullity & Safety Guarding
+### 4. Null Safety & Input Checks
 
 - [ ] I have guarded against `NullReferenceException` on collection bounds and API results.
 - [ ] I have verified timeout-safe regex evaluations.
@@ -49,5 +49,5 @@ Fixes #xxx
 
 ### 6. Security Sandboxing
 
-- [ ] **Security:** If modifying Dockerfiles, I have ensured least-privilege execution (`USER oneware`).
+- [ ] **Security:** If modifying the Dockerfile, I have ensured least-privilege execution (`USER oneware`).
 - [ ] **Security:** I have verified no sensitive credentials or daemon sockets are leaked in telemetry or volume mounts.
