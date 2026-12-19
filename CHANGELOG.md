@@ -643,7 +643,7 @@ and CLI-parity semantics on the measured evaluation path are unchanged.
 ### Removed
 
 - **Dead code**: `VerifyNamedPipeSafe`, `ValidateSocketPath`, `GetContainerStateAsync`, `CreateMoreText`, the duplicate `CreateSparkline` overload, and the unused `OSArchitecture` field.
-- **Authorship hygiene**: Internal tracker tags (`(F##)`/`(ui-##)`/`(vt-##)`/`(int-##)`/`(Fix 107)`) and a brace-narration comment were stripped from the source.
+- **Source cleanup**: Internal tracker tags (`(F##)`/`(ui-##)`/`(vt-##)`/`(int-##)`/`(Fix 107)`) and a brace-narration comment were stripped from the source.
 
 ### Documentation
 
@@ -684,7 +684,7 @@ and CLI-parity semantics on the measured evaluation path are unchanged.
 - **Dashboard accessibility & UX**: Interactive controls now expose `AutomationProperties` names for screen readers; the advertised Ctrl+F search shortcut is functional (plus F5/Ctrl+R refresh, Ctrl+, settings, Escape clears filter); destructive actions (container/image removal) require confirmation; status is conveyed with non-color redundancy; emoji used as iconography were removed in favor of vector icons and text.
 - **Dashboard internals**: The ~420-line settings dialog was extracted into a dedicated partial; duplicated dialog chrome, container-action, and sub-card builders were factored into shared helpers; the theme-variant and per-refresh timer subscriptions are now properly torn down on detach, and a blocking `File.Exists` was moved off the UI thread.
 - **Tool-injection polling**: The post-startup tool-injection poll interval was relaxed from 1 s to 5 s, eliminating a per-second scan of every tool's settings for the plugin lifetime.
-- **Authorship pass**: Removed all emoji from console, log, and benchmark output and from documentation, and replaced self-referential, tutorial-toned, and superlative comments (and the "Step N:" SDK-log numbering) with terse technical phrasing, in line with the project's authorship standard.
+- **Comment and output cleanup**: Removed all emoji from console, log, and benchmark output and from documentation, and replaced self-referential, tutorial-toned, and superlative comments (and the "Step N:" SDK-log numbering) with terse technical phrasing.
 
 ### Removed
 
