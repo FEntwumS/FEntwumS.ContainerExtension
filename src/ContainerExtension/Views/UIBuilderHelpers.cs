@@ -38,18 +38,18 @@ public static class UIBuilderHelpers
     // Hardcoded fallbacks used only when the host theme cannot be resolved (e.g. design-time).
     // GreenColor and WarningColor have no host *text* brush, so they remain curated constants
     // chosen to clear WCAG AA contrast on both the light and dark OneWare backgrounds.
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultFontColor = new((uint)Color.Parse("#E0E0E0").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultMutedColor = new((uint)Color.Parse("#B0B0B0").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultAccentColor = new((uint)Color.Parse(ContainerExtensionModule.DockerBlueHex).ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultRedColor = new((uint)Color.Parse("#D32F2F").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultCardBg = new((uint)Color.Parse("#14808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultBorderColor = new((uint)Color.Parse("#33808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultSubCardBg = new((uint)Color.Parse("#0D808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultOnAccentColor = new((uint)Colors.White.ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultFontColor = new(Color.Parse("#E0E0E0").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultMutedColor = new(Color.Parse("#B0B0B0").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultAccentColor = new(Color.Parse(ContainerExtensionModule.DockerBlueHex).ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultRedColor = new(Color.Parse("#D32F2F").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultCardBg = new(Color.Parse("#14808080").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultBorderColor = new(Color.Parse("#33808080").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultSubCardBg = new(Color.Parse("#0D808080").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultOnAccentColor = new(Colors.White.ToUInt32());
 
     // Curated success/warning constants: legible on both #FFFFFF and the dark OneWare backdrop.
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedGreenColor = new((uint)Color.Parse("#2E9E4F").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedWarningColor = new((uint)Color.Parse("#C77F0A").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedGreenColor = new(Color.Parse("#2E9E4F").ToUInt32());
+    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedWarningColor = new(Color.Parse("#C77F0A").ToUInt32());
 
     private static IBrush? _cachedFontColor;
     private static IBrush? _cachedMutedColor;

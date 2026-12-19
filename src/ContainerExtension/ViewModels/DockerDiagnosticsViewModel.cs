@@ -37,7 +37,7 @@ public class DockerDiagnosticsViewModel : ExtendedTool
             var drawing = new Avalonia.Media.GeometryDrawing
             {
                 Geometry = geometry,
-                Brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush((uint)Avalonia.Media.Color.Parse(ContainerExtensionModule.DockerBlueHex).ToUInt32())
+                Brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse(ContainerExtensionModule.DockerBlueHex).ToUInt32())
             };
             return new Avalonia.Media.DrawingImage { Drawing = drawing };
         }
@@ -49,7 +49,7 @@ public class DockerDiagnosticsViewModel : ExtendedTool
         var drawing = new Avalonia.Media.GeometryDrawing
         {
             Geometry = new Avalonia.Media.RectangleGeometry(new Rect(0, 0, 16, 16)),
-            Brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush((uint)Avalonia.Media.Colors.Gray.ToUInt32())
+            Brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Colors.Gray.ToUInt32())
         };
         return new Avalonia.Media.DrawingImage { Drawing = drawing };
     }
