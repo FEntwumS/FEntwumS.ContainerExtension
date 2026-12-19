@@ -7,9 +7,9 @@
 A [OneWare Studio](https://github.com/one-ware/OneWare) extension that runs the open-source FPGA toolchains
 of the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (GHDL, Yosys, nextpnr, gmpack, Icarus,
 Verilator, SymbiYosys) inside Docker or Podman containers without changing the user's workflow.
-It plugs into OneWare's pluggable tool-execution strategy, maps the project into a container, runs the
-tool there with its paths mapped into the container, and streams output back to the IDE, so a build
-behaves identically across machines with no host toolchain install.
+It implements OneWare Studio's tool-execution strategy interface, mounts the project into a container,
+runs the tool there with its path arguments mapped into the container, and streams the output back to
+the IDE, so a build behaves identically across machines without a toolchain installed on the host.
 
 Developed as part of the Master's thesis *Design and Implementation of a Modular Architecture for the
 Transparent Integration of Containerized Execution Environments for Heterogeneous Open-Source Binaries in
@@ -17,7 +17,7 @@ OneWare Studio* by Mert Torun at TH Köln (2026), openly available at
 [https://doi.org/10.57683/EPUB-3597](https://doi.org/10.57683/EPUB-3597). The code has changed since the
 thesis was submitted.
 
-![Project icon: a container ship on blue water carrying stacks of coloured shipping containers and a dark tile with the letter E](Icon.svg)
+![Project icon: a container ship on blue water carrying stacks of colored shipping containers and a dark tile with the letter E](Icon.svg)
 
 ## Installation
 
@@ -32,8 +32,8 @@ thesis was submitted.
 
 OneWare Studio 1.0.45 or later is required; the plugin is built against OneWare.Essentials 1.0.45 and
 implements the tool-execution strategy interface that OneWare introduced in 1.0.40. A running container
-engine (Docker, Podman, OrbStack, or Colima) is required for containerized execution. Containerized runs use the toolchain image
-`fentwums/oss-cad-suite:latest`, which is on no registry: build it once with Build Local Image in the
+engine (Docker, Podman, OrbStack, or Colima) is required for containerized execution. By default, containerized runs use the toolchain image
+`fentwums/oss-cad-suite:latest`, which is not published to any registry: build it once with Build Local Image in the
 Container Dashboard, or with [`docker/build_oss_cad_suite.sh`](docker/build_oss_cad_suite.sh).
 
 ## Repository layout
@@ -42,10 +42,10 @@ Each top-level directory carries its own README with the detail; this is the map
 
 | Path | Contents |
 | --- | --- |
-| [`src/`](src/README.md) | The plugin assemblies. `ContainerExtension` is the core: `IToolExecutionStrategy`/`DockerExecutionStrategy`, the registry client, settings, telemetry, and the Avalonia Docker dashboard (`net10.0`, `IsAotCompatible`, source-generated JSON and regex). |
+| [`src/`](src/README.md) | The plugin assemblies. `ContainerExtension` is the core: `IToolExecutionStrategy`/`DockerExecutionStrategy`, the registry client, settings, telemetry, and the Avalonia Container Dashboard (`net10.0`, `IsAotCompatible`, source-generated JSON and regex). |
 | [`tests/`](tests/README.md) | `ContainerExtension.UnitTests` (xUnit: validators, command building, path mapping, telemetry, registry parsing, SSRF guards, plus gated container E2E). |
 | [`docker/`](docker/README.md) | Build inputs for the hardened `fentwums/oss-cad-suite` toolchain image: the digest-pinned `Dockerfile`, `build_oss_cad_suite.sh`, and `pull_all_images.sh`. |
-| [`docs/`](docs/articles) | DocFX site sources — prose guides under `articles/` and the generated API reference. See [Documentation](#documentation) to build and view the HTML. |
+| [`docs/`](docs/articles) | DocFX site sources: prose guides under `articles/` and the generated API reference. See [Documentation](#documentation) to build and view the HTML. |
 
 The runtime design (the execution-strategy integration, the container lifecycle, the hybrid fallback) is summarized under
 [Execution model](#execution-model) and detailed in [docs/articles/architecture.md](docs/articles/architecture.md).
@@ -75,8 +75,8 @@ flowchart TD
 
 - **Containerized (opt-in per tool):** each tool's *Execution Strategy* setting defaults to native; selecting
   the Docker strategy routes that tool through a container, which runs the toolchain image (built once with
-  Build Local Image; other images are pulled as the Image Pull Policy says), pinning the container process to
-  the host UID/GID via `--user` so output files are not root-owned. On a rootless
+  Build Local Image; other images are pulled as the Image Pull Policy says). On a rootful runtime the container
+  process runs as the host UID/GID via `--user`, so output files are not root-owned. On a rootless
   runtime the container runs as root (`--user 0:0`), which the runtime's user namespace maps to the host
   user who started it, so output files belong to that user. On Windows hosts `--user` is left out and the
   image's default user applies, `oneware` in the toolchain image. `tini` runs as PID 1 to reap children and
@@ -99,11 +99,11 @@ flowchart TD
   writes only where release 1.2.1 let it write, in its working directory, which is bound a second
   time, writable, for a tool that writes; a top-level `.git` there is bound once more, read-only.
   When the working directory lies below the project folder, `/workspace` names the project folder,
-  not the working directory as in release 1.2.1. A path argument that the extension recognises as a
-  path fails the run before the image is pulled when it lies outside the mounted folder.
+  not the working directory as in release 1.2.1. If a path argument that the extension recognizes as a
+  path lies outside the mounted folder, the run fails before the image is pulled.
   [Workspace Access](docs/articles/configuration.md#workspace-access) gives the full rules: which
   folders are never mounted as a project, which arguments count as paths, and how `~`, URLs and GHDL
-  library names are handled. The behaviour is pinned by an adversarial path-containment test corpus
+  library names are handled. This behavior is pinned by an adversarial path-containment test corpus
   that runs in CI.
 - A mount deny list rejects binds of critical host paths (`/etc`, `/proc`, `/sys`, `/run`, the Docker
   socket, …); on Linux a project on a removable drive under `/run/media/`, where udisks2 mounts it, may

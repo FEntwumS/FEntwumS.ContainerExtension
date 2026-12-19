@@ -14,9 +14,9 @@ Fixes, security fixes included, ship in the next patch release of the current mi
 This project executes user-specified FPGA toolchains inside Docker/Podman containers and adheres to zero-trust principles:
 
 - **SLSA build provenance (L2)** for the published release archive (the release zip is the attestation subject).
-- **Deterministic Builds** ensuring verifiable and reproducible binary outputs.
-- **Unprivileged Container Execution**: on rootful runtimes the tool runs as the host user's uid and gid; on rootless runtimes it runs as root inside the user namespace, which the runtime maps to the unprivileged host user who started it; on Windows hosts the image's default user applies. All capabilities are dropped either way.
-- **Static Analysis** enforced via GitHub CodeQL and Trivy.
+- **Deterministic builds**, so that binary outputs can be verified and reproduced.
+- **Unprivileged container execution**: on rootful runtimes the tool runs as the host user's UID and GID; on rootless runtimes it runs as root inside the user namespace, which the runtime maps to the unprivileged host user who started it; on Windows hosts the image's default user applies. All capabilities are dropped either way.
+- **Static analysis** enforced through GitHub CodeQL and Trivy.
 
 ## Reporting a Vulnerability
 
@@ -26,15 +26,15 @@ You should receive an acknowledgement within **48 hours**. Critical issues affec
 
 ## Scope & Threat Model
 
-Security-relevant areas in-scope include:
+Security-relevant areas in scope include:
 
-- **Container escape** - Any bypass of the Docker sandbox boundary via extension mounts or config.
-- **Credential leakage** - Exposure of host environment variables, SSH keys, or socket paths via telemetry or logs.
-- **Path traversal** - Workspace mount injection that accesses files outside the active project directory.
-- **Zombie Process Exhaustion** - Unhandled PIDs overloading host PID limits.
+- **Container escape**: Any bypass of the container sandbox boundary through extension mounts or configuration.
+- **Credential leakage**: Exposure of host environment variables, SSH keys, or socket paths through telemetry or logs.
+- **Path traversal**: Workspace mount injection that accesses files outside the active project directory.
+- **Zombie process exhaustion**: Unreaped child processes exhausting the host's PID limit.
 
-One setting deliberately relaxes the isolation boundary. It defaults to disabled, and a bypass reached through it is not a vulnerability:
+One setting deliberately relaxes the isolation boundary. It is disabled by default, and a bypass reached through it is not a vulnerability:
 
-- **Allow Native Fallback** - Runs the tool directly on the host when no container engine is reachable, bypassing container isolation by design.
+- **Allow Native Fallback**: Runs the tool directly on the host when no container engine is reachable, bypassing container isolation by design.
 
-Issues related to host-side Docker daemon misconfiguration (e.g., exposing unauthenticated TCP sockets) or inherent zero-days in the EDA tools themselves (e.g., buffer overflows in `yosys`) are outside the scope of this project, provided they do not facilitate a container escape.
+Issues related to host-side Docker daemon misconfiguration (e.g., exposing unauthenticated TCP sockets) or zero-day vulnerabilities in the EDA tools themselves (e.g., buffer overflows in `yosys`) are outside the scope of this project, unless they enable a container escape.
