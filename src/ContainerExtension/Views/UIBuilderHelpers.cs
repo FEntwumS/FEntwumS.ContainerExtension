@@ -113,7 +113,6 @@ public static class UIBuilderHelpers
     public const double HeaderFontSize = 13;
     public const double RowHeaderFontSize = 12;
     public const double RowFontSize = 11;
-    public const double SmallFontSize = 10;
 
     public static readonly Thickness CardPadding = new(12, 8);
     public static readonly CornerRadius CardCornerRadius = new(6);
