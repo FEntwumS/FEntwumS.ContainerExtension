@@ -58,7 +58,7 @@ graph TD
 
 | File | Purpose |
 | ------ | --------- |
-| `ContainerExtensionModule` | Registers the engine settings (plus per-tool image overrides), registers the Docker strategy, the dockable DataTemplate and the dashboard command, checks at startup, with retries, that the daemon is reachable, then sweeps leftover containers |
+| `ContainerExtensionModule` | Registers the engine settings (plus per-tool image overrides), registers the Docker strategy, the dockable DataTemplate and the dashboard command, checks at startup, with retries, that the daemon is reachable, and then sweeps leftover containers |
 | `DockerExecutionStrategy` | The `IToolExecutionStrategy`: checks the daemon endpoint, resolves the image, has the parameters built and checked, runs the container or the native fallback, records telemetry, and serves the dashboard's daemon actions |
 | `Services/Docker/DockerConnectionFactory` | Resolves the daemon endpoint (custom socket, `DOCKER_HOST`, OS defaults), verifies it, negotiates the API version and builds the client with its connection, image and container managers |
 | `Services/Docker/DaemonEndpointValidator` | Probes the Unix sockets and checks their ownership, classifies the process behind a Windows named pipe, and resolves the uid/gid for `--user` |

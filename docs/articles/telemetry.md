@@ -26,11 +26,11 @@ cancelled; at `Info` and `Verbose`, every run; at `Off`, none.
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA256 image digest for reproducibility |
+| `digest` | SHA-256 image digest for reproducibility |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
-| `cancelled` | Present and `true` if user cancelled the execution |
+| `cancelled` | Present and `true` if the user cancelled the execution |
 | `docker_run` | Reconstructed CLI command for debugging |
 | `peak_mem` | Peak container memory usage in bytes (absent if unavailable) |
 | `max_cpu` | Maximum CPU usage percentage during execution (absent if unavailable) |
@@ -43,13 +43,13 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 
 - Color-coded exit status (green = success, red = failure, yellow = cancelled)
 - Execution timing
-- One-click "Copy Docker Run" for reproducing issues outside the IDE
+- One-click **Copy Docker Run** for reproducing issues outside the IDE
 
 ### Telemetry Management
 
-- **Export**: Click "Export Telemetry" in the dashboard to save a copy
-- **Clear**: Click "Clear Recents" to delete all entries
-- **Retention**: Configure via `Telemetry Retention` setting (None/25/50/100/250/500/1000/Unlimited); a log over 10 MB is cut to its newest 200 entries, one over 50 MB to its newest 50, whatever the setting
+- **Export**: Click **Export Telemetry** in the dashboard to save a copy
+- **Clear**: Click **Clear Recents** to delete all entries
+- **Retention**: Configure it with the **Telemetry Retention** setting (None/25/50/100/250/500/1000/Unlimited); a log over 10 MB is cut to its newest 200 entries, one over 50 MB to its newest 50, whatever the setting
 
 ## Troubleshooting
 
@@ -72,7 +72,7 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
    ls -la ~/.colima/default/docker.sock
    ```
 
-3. If using a custom socket, set it in **Custom Daemon Socket** setting (e.g., `unix:///path/to/docker.sock`)
+3. If using a custom socket, set it in the **Custom Daemon Socket** setting (e.g., `unix:///path/to/docker.sock`)
 
 ### Image Pull Fails
 
@@ -94,7 +94,7 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 1. Set **Image Platform** to `linux/amd64` in settings
 2. Ensure Rosetta 2 is installed: `softwareupdate --install-rosetta`
-3. In Docker Desktop: Enable "Use Rosetta for x86_64/amd64 emulation"
+3. In Docker Desktop, enable "Use Rosetta for x86_64/amd64 emulation"
 
 ### Container Runs Out of Memory
 
@@ -138,7 +138,7 @@ docker run --rm --name containerextension-ghdl-143012345-1-1a2b3c4d --user 501:2
 
 ### Orphan Containers After IDE Crash
 
-The extension automatically cleans up dangling containers when the IDE process exits (via `AppDomain.ProcessExit` hook). After a crash, with **Auto-Remove Containers** on, it removes the stopped containers that remain at its next start. It removes only its own: every container it creates carries the label `io.github.fentwums.container-extension=true`, and the name must start with the **Container Name Prefix**. To find or remove them by hand:
+The extension automatically cleans up dangling containers when the IDE process exits (through an `AppDomain.ProcessExit` handler). After a crash, with **Auto-Remove Containers** on, it removes the stopped containers that remain at its next start. It removes only its own: every container it creates carries the label `io.github.fentwums.container-extension=true`, and the name must start with the **Container Name Prefix**. To find or remove them by hand:
 
 ```bash
 # List the extension's containers
@@ -170,22 +170,22 @@ The `image`, `docker_run`, `error_msg`, and the error-log `act`, `ex_msg`, `stac
 `ctx` fields are scrubbed in `ContainerTelemetry.cs` prior to serialization. The
 scrubbers, applied in composition by `ScrubSecrets` and `ScrubSensitiveInfo`, remove:
 
-- `KEY=value` secret assignments — any token whose key matches `PASSWORD`, `PWD`,
+- `KEY=value` secret assignments: any token whose key matches `PASSWORD`, `PWD`,
   `CREDENTIALS`, `AUTH`, `PASS`, `TOKEN`, `SECRET`, or `KEY` has its value replaced with
   `***` (`SecretScrubRegex`);
-- inline URI basic-auth credentials — `scheme://user:pass@host` collapses to
+- inline URI basic-auth credentials: `scheme://user:pass@host` collapses to
   `scheme://***:***@host` (`UriCredentialsRegex`), so tokens embedded in registry or
   daemon URLs never reach the log;
-- home paths and the OS username — the user-profile path is rewritten to `~`
+- home paths and the OS username: the user-profile path is rewritten to `~`
   (`ScrubHomePath`, covering both separator forms on Windows) and the account name is
   replaced with `***` at identifier boundaries (a 3-character floor, so a short or common
   account name cannot corrupt unrelated text);
 - recognised cloud-provider access keys (`CloudKeyRegex`) and UNC shares
   (`UncShareRegex`);
-- bare provider tokens and bearer credentials that a `KEY=value` match would miss — GitHub
+- bare provider tokens and bearer credentials that a `KEY=value` match would miss: GitHub
   PAT/OAuth/installation tokens and Slack tokens (`ProviderTokenRegex`), JSON Web Tokens
   (`JwtRegex`), and PEM private-key blocks (`PemPrivateKeyRegex`);
-- internal network identifiers — IPv4 and IPv6 literals and `.local`/`.lan` hostnames are
+- internal network identifiers: IPv4 and IPv6 literals and `.local`/`.lan` hostnames are
   replaced with `[REDACTED_NET_ADDR]` (`IpRedactRegex`).
 
 The `Export Telemetry` action applies the same home-path rewrite to the exported copy, so
@@ -198,8 +198,8 @@ machine; the extension contains no network sink for these records. The user cont
 retention through the `Telemetry Retention` setting: selecting `None` sets
 `TelemetryOptedOutChecker`, after which `LogExecution` and `TrackError` return before
 writing, and any prior on-disk history is **purged** immediately by a settings observer
-when `None` is selected (and defensively again on the next read or export) — opting out
-erases, not merely pauses, collection. `Export Telemetry` additionally requires an absolute destination. The numeric
+when `None` is selected (and defensively again on the next read or export); opting out
+stops collection and erases the existing history. `Export Telemetry` additionally requires an absolute destination. The numeric
 values bound the retained history, and `Clear Recents` truncates both logs on demand. The
 default level is privacy-conscious (`Errors Only`, retention `25`).
 
@@ -208,7 +208,7 @@ default level is privacy-conscious (`Errors Only`, retention `25`).
 On POSIX systems the backing files are created atomically with mode `0600`
 (`CreateAppendStreamOptions` sets `UnixCreateMode` to user read/write), closing the window
 between creation under the default umask and a subsequent permission narrowing; the
-directory is restricted to `0700` and exports are written `0600`. On Windows
+directory is restricted to `0700` and exports are written `0600`. On Windows,
 confidentiality is enforced through the Encrypting File System (`File.Encrypt`) applied to
 each log on first materialization. Cross-process writes are serialized by a named mutex
 whose identifier embeds a SHA-256 hash of the username rather than the cleartext name, so

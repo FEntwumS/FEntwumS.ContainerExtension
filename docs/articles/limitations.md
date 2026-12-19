@@ -3,8 +3,8 @@
 The central contribution of this work is the transparent-integration architecture: the
 `IToolExecutionStrategy` hybrid (`DockerExecutionStrategy`) that OneWare Studio dispatches its
 FPGA-tool execution to, running the invocation in an isolated container with the project (the folder
-that holds its `.fpgaproj` file) mounted read-only at `/workspace`, only the tool's working directory
-writable for a tool that writes, and its path arguments mapped there, and passing the tool's output
+that holds its `.fpgaproj` file) mounted read-only at `/workspace`, with only the tool's working directory
+writable for a tool that writes and its path arguments mapped there, and passing the tool's output
 and exit code back as a native run would. Overhead and reproducibility measurements are
 supporting evidence for that architecture, not the object of study. This document records the known
 boundaries of the implementation and the corresponding threats to the validity of the evaluation, so
@@ -14,14 +14,14 @@ evaluation hold for the extension as the thesis studied it: the thesis repositor
 ran on; the code has changed since.
 
 The limitations below are properties of the upstream toolchain images, the public board packages, or
-deliberate security boundaries — not defects of the integration mechanism. The architecture is
+deliberate security boundaries, not defects of the integration mechanism. The architecture is
 agnostic to which binary it dispatches; the constraints describe which binaries are *available* and
 under *what conditions* they run.
 
 ## Image architecture and GHDL on arm64
 
-The reference image `fentwums/oss-cad-suite` is built for `linux/amd64` only, locally, and is published
-to no registry. Upstream
+The reference image `fentwums/oss-cad-suite` is built locally, for `linux/amd64` only, and is not published
+to any registry. Upstream
 `oss-cad-suite` arm64 releases omit GHDL, and GHDL is a required front end for the VHDL path
 (`ghdl --synth` precedes Yosys, and `ghdl` drives VHDL simulation). To keep a single image that
 satisfies the full VHDL and Verilog matrix across all device families, the image is built for amd64
@@ -56,9 +56,9 @@ challenge's `realm` host equals the registry host (`realmHostIsRegistry` in
 the source: a malicious or compromised registry could otherwise name an arbitrary `realm` host in its
 `WWW-Authenticate` challenge and exfiltrate the stored credential.
 
-A consequence by design is that split-auth private registries — where the token service lives on a
-different host than the registry endpoint — are not supported for credential forwarding. The image
-browser will fall back to unauthenticated access for such registries. This is a security boundary,
+A consequence by design is that split-auth private registries, where the token service lives on a
+different host than the registry endpoint, are not supported for credential forwarding. The image
+browser falls back to unauthenticated access for such registries. This is a security boundary,
 not a deficiency: pulling and running a fully qualified private image through the execution strategy
 itself is unaffected, since that path delegates to the configured engine and its native credential
 store.
@@ -76,15 +76,15 @@ colon.
 
 The end-to-end suite in `tests/ContainerExtension.UnitTests/DockerExecutionE2ETests.cs` exercises the
 real container path: it pulls images, starts containers, and asserts on streamed output. These tests
-are timing-sensitive — they depend on registry latency, image-pull throughput, and daemon
-responsiveness under load — and are therefore unreliable on a shared, resource-constrained CI runner.
+are timing-sensitive: they depend on registry latency, image-pull throughput, and daemon
+responsiveness under load, and are therefore unreliable on a shared, resource-constrained CI runner.
 The `FactIfNoCI` attribute skips them when `GITHUB_ACTIONS == "true"`, with the recorded reason
 "Skipped in GitHub Actions to prevent Docker Hub rate limits and image pulling flakiness." The
 remainder of the suite (parameter assembly, path mapping, shell escaping, bind validation, telemetry
 scrubbing) runs in CI unconditionally. What a local run needs is listed in the contributing guide, under
 [Running the container tests](https://github.com/FEntwumS/FEntwumS.ContainerExtension/blob/main/CONTRIBUTING.md#running-the-container-tests).
 
-Impact on the evaluation: container-level behaviour is validated locally against a built
+Impact on the evaluation: container-level behavior is validated locally against a built
 `fentwums/oss-cad-suite` image rather than on every push. CI guarantees the deterministic,
 host-only portions of the strategy; it does not certify end-to-end container execution. Reported
 end-to-end results come from controlled local runs, not from the CI matrix.
@@ -102,10 +102,10 @@ terminating NUL of each string:
   the stack limit, 2 MiB at the default of 8 MiB (`execve(2)`), and counts against it the pointer
   arrays of the arguments and the environment, one pointer of 8 bytes per string on a 64-bit host,
   and the variables that the image and the runtime add, which the extension does not see. The
-  extension keeps half of the default quarter as room for these, which a command of a few long
-  arguments leaves ample. The check is not exact, though: a command close to the cap can pass it and
+  extension keeps half of the default quarter as room for these, and this room is ample for a command of a
+  few long arguments. The check is not exact, though: a command close to the cap can pass it and
   still fail inside the container with `E2BIG`, when it consists of very many short strings or when
-  the container's stack limit is lower; at 4 MiB the quarter equals the 1 MiB cap.
+  the container's stack limit is lower; at a stack limit of 4 MiB the quarter equals the 1 MiB cap.
 
 A run over either limit fails with an error that names the limit and the length it found. A tool
 whose script grows with the design, such as a yosys script given with `-p`, can take the script as
@@ -122,10 +122,10 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
   consumes whatever image is resolved through the hierarchy (`ONEWARE_DOCKER_IMAGE`, the call's
   `docker.image`, per-tool override, the plugin's `docker.image`, default image, hardcoded fallback
   `hdlc/ghdl:yosys`). The capabilities of a given run are the capabilities of the resolved image.
-- **A formal security proof of the host daemon.** The implementation hardens the *client* boundary —
+- **A formal security proof of the host daemon.** The implementation hardens the *client* boundary:
   named-pipe server-process trust verification on Windows, socket-owner checks on Unix,
   critical-path bind blocking, workspace path containment that fails a run on a path argument it
-  recognises as a path outside the mounted folder (a path on its own or after `=` counts only when it
+  recognizes as a path outside the mounted folder (a path on its own or after `=` counts only when it
   holds a `/` or `\`, is rooted, starts with `~/` or `~\` or follows `--workdir=`, so a bare `..`
   reaches the tool unchecked, and a value that holds `://`, such as a URL, can reach the tool
   unchecked; a path attached directly to an option, without `=` and other than a path after `-P` or a
@@ -134,7 +134,7 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
   can lead the tool up to two levels further up than the check sees;
   [Workspace Access](configuration.md#workspace-access) gives the full rule), unprivileged containers
   only (`--cap-drop=ALL`, `--security-opt no-new-privileges`, a PID-count cap), SSRF gating on
-  registry hosts, and telemetry credential scrubbing — but it does not, and cannot, prove the host
+  registry hosts, and telemetry credential scrubbing. It does not, and cannot, prove the host
   container daemon trustworthy. A compromised or misconfigured daemon is outside the trust model. The
   native-fallback path is opt-in and explicitly documented as bypassing container isolation.
 
@@ -153,20 +153,20 @@ matching-architecture comparisons.
 **Per-machine variance (internal validity).** Single-shot timings on a loaded developer machine are
 noisy. The benchmark driver used in the thesis evaluation controls this with warmup runs,
 CV-adaptive repetition (sampling continues until the relative standard deviation falls below a target
-or a cap is reached), 95 % Student-t confidence intervals on every mean, and 2-sigma outlier flagging.
+or a cap is reached), 95% Student-t confidence intervals on every mean, and 2-sigma outlier flagging.
 Native-versus-container comparisons use Welch's unpaired t-test, with an interleaved paired mode that
 alternates execution backends per iteration so that drift in machine state affects both arms equally.
 Residual variance from background load on the host is not eliminated, only bounded and reported. The
 CV-adaptive scheme bounds each mean's confidence-interval width rather than the between-group test's
-statistical power; the low observed coefficients of variation (typically below 6 %) imply high realised
+statistical power; the low observed coefficients of variation (typically below 6%) imply high realized
 power for the reported effect sizes. Where a concrete measured value belongs, it is drawn from the thesis evaluation results rather than stated here.
 
 **Workload selection (external validity).** The example suite is a coverage matrix, not a
 representative sample of production designs. It is constructed to drive every back-end tool the
-extension containerizes — three synthesis back ends (`synth_gatemate`, `synth_ice40`, `synth_ecp5`),
-three routers (`nextpnr-himbaechel`, `nextpnr-ice40`, `nextpnr-ecp5`), three packers (`gmpack`,
-`icepack`, `ecppack`), and both simulation front ends (`ghdl`, `iverilog`) — across the GateMate, iCE40,
-and ECP5 families and both source languages. The *quantitative* overhead matrix, however, is the iCE40,
+extension containerizes across the GateMate, iCE40, and ECP5 families and both source languages: three
+synthesis back ends (`synth_gatemate`, `synth_ice40`, `synth_ecp5`), three routers (`nextpnr-himbaechel`,
+`nextpnr-ice40`, `nextpnr-ecp5`), three packers (`gmpack`, `icepack`, `ecppack`), and both simulation
+front ends (`ghdl`, `iverilog`). The *quantitative* overhead matrix, however, is the iCE40,
 ECP5, and Icarus Verilog subset measured in the thesis evaluation; GateMate and GHDL synthesis/simulation
 are exercised functionally but are not part of the
 measured benchmark, which the evaluation tables reflect.
@@ -179,7 +179,7 @@ larger designs, where the fixed container setup amortizes over a longer tool exe
 ## Refactors after the evaluation
 
 The two internal refactors the thesis deferred past the evaluation have since been made: release 1.0.13
-consolidated the path-canonicalisation helper, duplicated across the telemetry, strategy, and command-builder
+consolidated the path-canonicalization helper, duplicated across the telemetry, strategy, and command-builder
 layers, into `PathCanonicalizer`, and release 1.0.14 split `DockerExecutionStrategy` into a coordinator and
 dedicated collaborators, which the [architecture guide](architecture.md) describes. Both came after the
 measurements, so the measured subject is the code before them.
