@@ -5,6 +5,9 @@ on:
     branches: [ "main", "dev" ]
   pull_request:
     branches: [ "main", "dev" ]
+  # A weekly run on the default branch applies new CodeQL queries to code that has not changed.
+  schedule:
+    - cron: "17 4 * * 1"
 
 permissions:
   contents: read
@@ -97,3 +100,27 @@ jobs:
         continue-on-error: true
         with:
           category: "/language:csharp"
+
+  codeql-actions:
+    name: CodeQL (workflows)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: actions
+          build-mode: none
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        # Tolerates a rejected SARIF upload, as in the C# job above.
+        continue-on-error: true
+        with:
+          category: "/language:actions"

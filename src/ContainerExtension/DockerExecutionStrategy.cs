@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using Avalonia.Media;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using OneWare.Essentials.Services;

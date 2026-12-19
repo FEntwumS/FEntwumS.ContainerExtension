@@ -1,6 +1,3 @@
-using System;
-using System.Threading.Tasks;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet;
 using OneWare.Essentials.Services;

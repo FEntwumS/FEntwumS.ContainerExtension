@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Threading;
-using ContainerExtension;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;

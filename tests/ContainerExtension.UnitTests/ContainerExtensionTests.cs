@@ -1,14 +1,8 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 using Avalonia.Media;
-using ContainerExtension;
 using ContainerExtension.Validations;
 using ContainerExtension.Services.Docker;
-using OneWare.Essentials.Models;
 using OneWare.Essentials.Services;
 using OneWare.Essentials.ToolEngine;
 using Xunit;
@@ -1068,93 +1062,6 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
 #pragma warning disable CA1305, CA1307, CA1031, CA1822, CS8019, CA1308
-    [Fact(Skip = "Diagnostic helper requiring OneWare Studio installed on the host")]
-    public void ReflectOneWareServices()
-    {
-        string ResolvePath(string assemblyName)
-        {
-            var localPath = Path.Combine(AppContext.BaseDirectory, assemblyName);
-            if (File.Exists(localPath))
-            {
-                return localPath;
-            }
-            var macPath = Path.Combine("/Applications/OneWare Studio.app/Contents/MacOS", assemblyName);
-            if (File.Exists(macPath))
-            {
-                return macPath;
-            }
-            var dir = AppContext.BaseDirectory;
-            while (!string.IsNullOrEmpty(dir))
-            {
-                var candidate = Path.Combine(dir, assemblyName);
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-                dir = Path.GetDirectoryName(dir);
-            }
-            return macPath;
-        }
-
-        AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
-        {
-            try
-            {
-                var name = new System.Reflection.AssemblyName(args.Name).Name;
-                if (!string.IsNullOrEmpty(name))
-                {
-                    var path = ResolvePath($"{name}.dll");
-                    if (File.Exists(path))
-                    {
-                        return System.Reflection.Assembly.LoadFrom(path);
-                    }
-                }
-            }
-            catch
-            {
-            }
-            return null;
-        };
-
-        var result = new StringBuilder();
-        void ReflectAssembly(string fileName)
-        {
-            try
-            {
-                var path = ResolvePath(fileName);
-                var assembly = System.Reflection.Assembly.LoadFrom(path);
-                result.AppendLine($"Assembly: {assembly.FullName}");
-                foreach (var type in assembly.GetTypes())
-                {
-                    if (typeof(OneWare.Essentials.ViewModels.ExtendedTool).IsAssignableFrom(type) && !type.IsInterface && !type.IsAbstract)
-                    {
-                        result.AppendLine($"  ExtendedTool Subclass: {type.FullName} (Base: {type.BaseType?.FullName})");
-                        foreach (var prop in type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly))
-                        {
-                            result.AppendLine($"    Prop: {prop.PropertyType.Name} {prop.Name}");
-                        }
-                        foreach (var ctor in type.GetConstructors())
-                        {
-                            var pars = string.Join(", ", ctor.GetParameters().Select(p => $"{p.ParameterType.Name} {p.Name}"));
-                            result.AppendLine($"    Ctor: ({pars})");
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                result.AppendLine($"Fail to load {fileName}: {ex.Message}");
-            }
-            result.AppendLine();
-        }
-
-        ReflectAssembly("OneWare.Chat.dll");
-        ReflectAssembly("OneWare.Copilot.dll");
-        ReflectAssembly("OneWare.Core.dll");
-        ReflectAssembly("OneWare.Studio.dll");
-
-        Assert.Fail("Output: " + result.ToString());
-    }
     [Fact]
     public async Task ExecuteAsync_RejectsControlCharactersInExecutable()
     {
@@ -2520,24 +2427,6 @@ public sealed class ContainerExtensionTests : IDisposable
         finally
         {
             File.Delete(tempFile);
-        }
-    }
-
-    [FactIfNoCI("Live GitHub Releases API call; unauthenticated rate limits are exhausted on shared CI-runner egress IPs. Runs locally only.")]
-    public async Task GitHubReleaseClient_GetLatestReleaseTagAsync_RetrievesValidTag()
-    {
-        try
-        {
-            using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var tag = await ContainerExtension.Services.GitHubReleaseClient.GetLatestReleaseTagAsync(cts.Token);
-            Assert.NotNull(tag);
-            Assert.NotEmpty(tag);
-            Assert.StartsWith("20", tag, StringComparison.Ordinal);
-        }
-        catch (Exception ex) when (ex is HttpRequestException || ex is System.Net.Sockets.SocketException || ex is TaskCanceledException || ex is System.IO.IOException || ex is InvalidOperationException)
-        {
-            // Tolerate offline/rate-limited runs locally: ThrowIfRateLimited surfaces a 403 as InvalidOperationException.
-            // In CI the test is skipped outright (FactIfNoCI) so the live call never runs.
         }
     }
 

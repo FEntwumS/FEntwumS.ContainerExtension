@@ -1,9 +1,4 @@
-using System;
-using System.IO;
-using System.Linq;
 using System.Text.Json;
-using System.Threading.Tasks;
-using ContainerExtension;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;

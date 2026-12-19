@@ -1,9 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Net;
 using System.Reflection;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using ContainerExtension.Validations;
 using Docker.DotNet.Models;

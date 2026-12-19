@@ -1,8 +1,5 @@
-using System;
-using System.Buffers;
 using System.Globalization;
 using System.Text;
-using System.Threading;
 using OneWare.Essentials.ToolEngine;
 
 namespace ContainerExtension.Services.Docker;
@@ -42,9 +39,6 @@ internal sealed class DockerToolConsole
     }
 
     internal bool IsLogEnabled(int minRank) => _currentLogLevelRank.Value >= minRank;
-
-    /// <summary>The log-level rank in effect for the current execution flow (see the Rank* constants).</summary>
-    internal int CurrentLevelRank => _currentLogLevelRank.Value;
 
     internal void SdkLog(ToolCommand command, string message, int minRank = RankVerbose)
     {

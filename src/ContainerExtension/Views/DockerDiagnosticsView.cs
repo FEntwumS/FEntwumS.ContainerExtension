@@ -4,12 +4,6 @@
 // empty best-effort catch blocks.
 #pragma warning disable MA0004, MA0006, S108
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -21,7 +15,6 @@ using OneWare.Essentials.Services;
 using OneWare.Essentials.Models;
 using Avalonia.Threading;
 using Avalonia.Automation;
-using Avalonia.Platform.Storage;
 
 namespace ContainerExtension.Views;
 
@@ -1126,9 +1119,9 @@ public partial class DockerDiagnosticsView : UserControl
         _metricContainersDetailText.Text = $"{containers.Count} total containers";
 
         _metricImagesText.Text = $"{images.Count} Images";
-        _metricImagesDetailText.Text = $"{FormatBytesBinary(diskUsage.totalSizeBytes)} total size";
+        _metricImagesDetailText.Text = $"{ByteSize.Format(diskUsage.totalSizeBytes)} total size";
 
-        _metricDiskText.Text = FormatBytesBinary(diskUsage.reclaimableBytes);
+        _metricDiskText.Text = ByteSize.Format(diskUsage.reclaimableBytes);
         // Count untagged/dangling images (matching the reclaimable-size metric): the /images/json list
         // endpoint leaves i.Containers unpopulated (-1), so the prior "Containers == 0" count was always 0.
         _metricDiskDetailText.Text = $"{images.Count(ContainerExtension.Services.Docker.DockerImageManager.IsUnusedImage)} unused images";
@@ -1549,7 +1542,7 @@ public partial class DockerDiagnosticsView : UserControl
 
             AddInfoRow(detailsGrid, 0, "Server Version", info.ServerVersion ?? "unknown");
             AddInfoRow(detailsGrid, 1, "Operating System", info.OperatingSystem ?? "unknown");
-            AddInfoRow(detailsGrid, 2, "Total Memory", FormatBytes(info.MemTotal));
+            AddInfoRow(detailsGrid, 2, "Total Memory", ByteSize.Format(info.MemTotal));
             AddInfoRow(detailsGrid, 3, "CPUs / Containers", $"{info.NCPU} cores / {info.Containers} containers ({info.ContainersRunning} running)");
 
             _statusContent.Children.Add(detailsGrid);
@@ -2563,7 +2556,7 @@ public partial class DockerDiagnosticsView : UserControl
         catch { return ""; }
     }
 
-    private Border CreateMetricCard(string label, string initialVal, string initialDetail, IBrush initialAccent,
+    private static Border CreateMetricCard(string label, string initialVal, string initialDetail, IBrush initialAccent,
         out TextBlock valText, out TextBlock detailText, out Border accentBar)
     {
         var mainPanel = new StackPanel { Spacing = 4 };

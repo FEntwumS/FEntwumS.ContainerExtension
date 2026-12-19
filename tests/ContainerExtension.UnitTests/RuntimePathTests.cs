@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using Xunit;

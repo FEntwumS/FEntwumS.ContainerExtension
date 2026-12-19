@@ -1,18 +1,12 @@
 // MA0004 (ConfigureAwait) is suppressed file-wide: Avalonia UI code whose awaits must resume on the UI thread.
 #pragma warning disable MA0004
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
 using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using System.Collections.Generic;
 using CommunityToolkit.Mvvm.Input;
 namespace ContainerExtension.Views;
 
@@ -201,7 +195,7 @@ public partial class DockerDiagnosticsView
         }
     }
 
-    private StackPanel? BuildTelemetryStatsRow(int totalRuns, double successRate, double avgDuration, bool logExists)
+    private static StackPanel? BuildTelemetryStatsRow(int totalRuns, double successRate, double avgDuration, bool logExists)
     {
         var statsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (totalRuns > 0)
@@ -242,7 +236,7 @@ public partial class DockerDiagnosticsView
         return null;
     }
 
-    private StackPanel BuildHistoricalTrendsPanel(List<ContainerTelemetry.TelemetryEntry> entries)
+    private static StackPanel BuildHistoricalTrendsPanel(List<ContainerTelemetry.TelemetryEntry> entries)
     {
         int cpuCount = 0;
         int ramCount = 0;
@@ -302,7 +296,7 @@ public partial class DockerDiagnosticsView
                         ramMax = ramValues[i];
                     }
                 }
-                trendsData.Children.Add(new TextBlock { Text = $"RAM: {FormatBytes((long)ramMax)} peak  [{CreateSparkline(ramValues, ramCount)}]", FontFamily = MonoFont, FontSize = 11, Foreground = FontColor, TextWrapping = TextWrapping.Wrap });
+                trendsData.Children.Add(new TextBlock { Text = $"RAM: {ByteSize.Format((long)ramMax)} peak  [{CreateSparkline(ramValues, ramCount)}]", FontFamily = MonoFont, FontSize = 11, Foreground = FontColor, TextWrapping = TextWrapping.Wrap });
             }
 
             if (trendsData.Children.Count > 0)
@@ -367,7 +361,7 @@ public partial class DockerDiagnosticsView
         var imageShort = Truncate(entry.Image ?? "", 24);
 
         var peakRamLabel = entry.PeakMemoryBytes.HasValue
-          ? (entry.OomKilled ? "OOM " : "") + FormatBytes(entry.PeakMemoryBytes.Value)
+          ? (entry.OomKilled ? "OOM " : "") + ByteSize.Format(entry.PeakMemoryBytes.Value)
           : "—";
         var maxCpuLabel = entry.MaxCpuPercent.HasValue && entry.MaxCpuPercent.Value > 0.0
           ? $"{entry.MaxCpuPercent.Value:F1}%"

@@ -1,12 +1,6 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace ContainerExtension.Services;
 
@@ -103,43 +97,6 @@ internal static class GitHubReleaseClient
     private static Task<Stream> ReadCappedAsync(HttpResponseMessage response, CancellationToken ct)
         => CappedHttpResponse.ReadAsync(response, MaxResponseBytes,
             () => new InvalidOperationException("GitHub response exceeds the maximum allowed size."), ct);
-
-    public static async Task<string?> GetLatestReleaseTagAsync(CancellationToken ct)
-    {
-        var client = HttpClientLazy.Value;
-        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesBase + "/latest");
-        request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
-
-        try
-        {
-            using var response = await CappedHttpResponse.SendAsync(client, request, ct).ConfigureAwait(false);
-            ThrowIfRateLimited(response);
-            // Surface a missing repository/release distinctly; otherwise the HttpRequestException
-            // from EnsureSuccessStatusCode is rewrapped by Translate as a generic connectivity failure.
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-            {
-                throw new InvalidOperationException("GitHub release endpoint returned 404 — the oss-cad-suite-build repository or its latest release could not be found.");
-            }
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await ReadCappedAsync(response, ct).ConfigureAwait(false);
-            var res = await JsonSerializer.DeserializeAsync(stream, GitHubJsonContext.Default.GitHubReleaseResponse, ct).ConfigureAwait(false);
-            var tag = res?.TagName?.Trim();
-            if (string.IsNullOrEmpty(tag))
-            {
-                throw new InvalidOperationException("GitHub API returned an empty release tag.");
-            }
-            if (!IsValidReleaseTag(tag))
-            {
-                throw new InvalidOperationException($"Invalid release tag format received from GitHub: '{tag}'. Expected YYYY-MM-DD.");
-            }
-            return tag;
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
-        {
-            throw Translate(ex, ct);
-        }
-    }
 
     /// <summary>
     /// Returns up to <paramref name="limit"/> recent, structurally-valid release tags (newest first),
