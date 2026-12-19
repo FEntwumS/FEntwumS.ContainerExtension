@@ -11,7 +11,7 @@ Fixes, security fixes included, ship in the next patch release of the current mi
 
 ## Secure Infrastructure
 
-This project executes user-specified FPGA toolchains inside Docker/Podman containers and adheres to zero-trust principles:
+This project executes user-specified FPGA toolchains inside Docker or Podman containers. Its security measures:
 
 - **SLSA build provenance (L2)** for the published release archive (the release zip is the attestation subject).
 - **Deterministic builds**, so that binary outputs can be verified and reproduced.
