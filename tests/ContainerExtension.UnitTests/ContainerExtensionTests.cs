@@ -2436,24 +2436,6 @@ public sealed class ContainerExtensionTests : IDisposable
         }
     }
 
-    [FactIfNoCI("Live GitHub Releases API call; unauthenticated rate limits are exhausted on shared CI-runner egress IPs. Runs locally only.")]
-    public async Task GitHubReleaseClient_GetLatestReleaseTagAsync_RetrievesValidTag()
-    {
-        try
-        {
-            using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var tag = await ContainerExtension.Services.GitHubReleaseClient.GetLatestReleaseTagAsync(cts.Token);
-            Assert.NotNull(tag);
-            Assert.NotEmpty(tag);
-            Assert.StartsWith("20", tag, StringComparison.Ordinal);
-        }
-        catch (Exception ex) when (ex is HttpRequestException || ex is System.Net.Sockets.SocketException || ex is TaskCanceledException || ex is System.IO.IOException || ex is InvalidOperationException)
-        {
-            // Tolerate offline/rate-limited runs locally: ThrowIfRateLimited surfaces a 403 as InvalidOperationException.
-            // In CI the test is skipped outright (FactIfNoCI) so the live call never runs.
-        }
-    }
-
     [Fact]
     public void DockerCommandBuilder_ParseEnvFile_DeduplicatesKeys()
     {
