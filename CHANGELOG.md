@@ -6,9 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- The repository has 27 tags but 25 releases: 1.0.7 and 1.0.8 were tagged while the project file still said 1.0.6, and the release workflow took the release's version from the project file, so no release was built for them. Release 1.0.9 fixed the workflow and is the first release after 1.0.3.
+Versions 1.0.4 to 1.0.6 were neither tagged nor released. Versions 1.0.7 and 1.0.8 were tagged but not released: they were tagged while the project file still said 1.0.6, and the release workflow took the release's version from the project file, so it built no release for them. Release 1.0.9 fixed the workflow and is the first release after 1.0.3.
 
 ## [1.2.7] - 2026-12-18
 
