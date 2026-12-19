@@ -25,8 +25,7 @@ or requiring a host toolchain install.
 
 ## Getting started
 
-1. Install via Extras > Extensions in OneWare Studio. On OneWare Studio before 1.0.43, restart it once
-   so that the Container Dashboard's tab and menu entry appear.
+1. Install via Extras > Extensions in OneWare Studio.
 2. Ensure a container engine (Docker, Podman, OrbStack, or Colima) is running.
 3. Build the toolchain image once: open View > Tool Windows > Container Dashboard, choose Build Local
    Image and click Build. The image is on no registry, so no pull can fetch it.
