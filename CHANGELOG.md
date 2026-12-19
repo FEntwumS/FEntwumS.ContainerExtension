@@ -4,6 +4,12 @@ All notable changes to the OneWare Container Extension are documented here.
 This format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The repository has 27 tags but 25 releases: 1.0.7 and 1.0.8 were tagged while the project file still said 1.0.6, and the release workflow took the release's version from the project file, so no release was built for them. 1.0.9 fixed the workflow and is the first release after 1.0.3.
+
 ## [1.2.7] - 2026-12-18
 
 Builds the toolchain image from OSS CAD Suite 2026-12-18, builds the extension with the .NET SDK 10.0.405 of the security release .NET 10.0.16, keeps the release notes of a GitHub release when the publish workflow attaches the release files, and lets Dependabot propose new .NET SDK releases. It also updates the build-time analyzers, the CodeQL action and the mutation testing tool, names Docker, Podman and the OSS CAD Suite in the README and the citation file, and checks the extension against the newest OneWare Studio. How the extension runs a tool does not change. OneWare Studio 1.0.45 or later is still required.
