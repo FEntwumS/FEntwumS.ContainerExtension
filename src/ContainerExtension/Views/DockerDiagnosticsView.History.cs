@@ -195,7 +195,7 @@ public partial class DockerDiagnosticsView
         }
     }
 
-    private StackPanel? BuildTelemetryStatsRow(int totalRuns, double successRate, double avgDuration, bool logExists)
+    private static StackPanel? BuildTelemetryStatsRow(int totalRuns, double successRate, double avgDuration, bool logExists)
     {
         var statsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (totalRuns > 0)
@@ -236,7 +236,7 @@ public partial class DockerDiagnosticsView
         return null;
     }
 
-    private StackPanel BuildHistoricalTrendsPanel(List<ContainerTelemetry.TelemetryEntry> entries)
+    private static StackPanel BuildHistoricalTrendsPanel(List<ContainerTelemetry.TelemetryEntry> entries)
     {
         int cpuCount = 0;
         int ramCount = 0;

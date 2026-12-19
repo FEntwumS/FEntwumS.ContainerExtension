@@ -2556,7 +2556,7 @@ public partial class DockerDiagnosticsView : UserControl
         catch { return ""; }
     }
 
-    private Border CreateMetricCard(string label, string initialVal, string initialDetail, IBrush initialAccent,
+    private static Border CreateMetricCard(string label, string initialVal, string initialDetail, IBrush initialAccent,
         out TextBlock valText, out TextBlock detailText, out Border accentBar)
     {
         var mainPanel = new StackPanel { Spacing = 4 };

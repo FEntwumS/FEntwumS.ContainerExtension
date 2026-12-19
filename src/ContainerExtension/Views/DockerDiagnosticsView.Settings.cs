@@ -19,7 +19,7 @@ namespace ContainerExtension.Views;
 /// </summary>
 public partial class DockerDiagnosticsView
 {
-    private Panel CreateFormItem(string label, string desc, Control control)
+    private static Panel CreateFormItem(string label, string desc, Control control)
     {
         var panel = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 10) };
         var labelBlock = new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = FontColor };
@@ -41,7 +41,7 @@ public partial class DockerDiagnosticsView
         return panel;
     }
 
-    private Panel CreateFormSectionHeader(string title)
+    private static Panel CreateFormSectionHeader(string title)
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 12, 0, 8) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = AccentColor });
