@@ -24,8 +24,7 @@ Contributions are welcome. This document describes how to build, test, and submi
    build provenance, attaches the archive, `compatibility.txt` and the SBOM to the release, and leaves
    the release notes unchanged.
 4. Leave `dev` where it is. The merge commit on `main` has the same content as `dev`, so `dev` is one
-   commit behind `main` and lacks nothing; changes reach `dev` only by pull request, and the next
-   release's pull request from `dev` to `main` carries the merge commit along.
+   commit behind `main` and lacks nothing; changes reach `dev` only by pull request.
 
 ## Dependabot security updates
 
