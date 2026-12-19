@@ -31,6 +31,9 @@ csharp_new_line_before_finally = true
 csharp_style_namespace_declarations = file_scoped:error
 csharp_using_directive_placement = outside_namespace:suggestion
 
+# Unnecessary using directives; ImplicitUsings already brings in the common System namespaces
+dotnet_diagnostic.IDE0005.severity = warning
+
 # Native-AOT Compatibility Diagnostics
 dotnet_diagnostic.IL2026.severity = error
 dotnet_diagnostic.IL2055.severity = error

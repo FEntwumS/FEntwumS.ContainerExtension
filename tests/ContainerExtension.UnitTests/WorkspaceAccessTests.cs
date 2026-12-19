@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using OneWare.Essentials.ToolEngine;
 using Xunit;

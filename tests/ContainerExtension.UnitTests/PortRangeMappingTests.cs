@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using OneWare.Essentials.ToolEngine;

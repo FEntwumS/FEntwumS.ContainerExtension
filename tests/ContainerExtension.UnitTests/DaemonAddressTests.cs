@@ -1,5 +1,3 @@
-using System;
-using System.Threading.Tasks;
 using ContainerExtension.Services.Docker;
 using Xunit;
 

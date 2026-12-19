@@ -1,13 +1,8 @@
 #pragma warning disable IDE0031
 #pragma warning disable CA1416
 
-using System;
-using System.IO;
-using System.Reflection;
 using System.IO.Pipes;
 using System.Security.Principal;
-using System.Threading.Tasks;
-using ContainerExtension;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;

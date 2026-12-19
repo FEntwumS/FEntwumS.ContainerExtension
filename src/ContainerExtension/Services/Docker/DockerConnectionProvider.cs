@@ -1,6 +1,3 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 
@@ -8,13 +5,11 @@ namespace ContainerExtension.Services.Docker;
 
 /// <summary>
 /// Manages the connection lifecycle and health state of the Docker daemon.
-/// Automatically detects disconnects, tracks system information, and provides a centralized 
-/// IsConnected flag for UI and execution strategy checks.
+/// Automatically detects disconnects and tracks system information.
 /// </summary>
 public sealed class DockerConnectionProvider : IDisposable
 {
     private readonly DockerClient _client;
-    private volatile bool _lastPingSucceeded = true;
     private volatile bool _lastSystemInfoSucceeded = true;
     private volatile bool _lastStateConnected = true;
     private readonly System.Threading.Lock _stateLock = new();
@@ -26,8 +21,6 @@ public sealed class DockerConnectionProvider : IDisposable
     private Task<SystemInfoResponse?>? _activeSystemInfoTask;
     private readonly SemaphoreSlim _connectionSemaphore = new(1, 1);
     private volatile bool _disposed;
-
-    public bool IsConnected => _lastPingSucceeded && _lastSystemInfoSucceeded && !_disposed;
 
     public SystemInfoResponse? CachedSystemInfo
     {
@@ -64,7 +57,6 @@ public sealed class DockerConnectionProvider : IDisposable
         {
             lock (_stateLock)
             {
-                _lastPingSucceeded = false;
                 _lastStateConnected = false;
             }
             return false;
@@ -77,10 +69,6 @@ public sealed class DockerConnectionProvider : IDisposable
         catch (ObjectDisposedException)
         {
             // Provider disposed concurrently while acquiring the connection gate.
-            lock (_stateLock)
-            {
-                _lastPingSucceeded = false;
-            }
             return false;
         }
         try
@@ -98,24 +86,15 @@ public sealed class DockerConnectionProvider : IDisposable
                         ContainerTelemetry.TrackError("DockerConnectionProvider", "Daemon ping recovered", null, "Connection restored");
                     }
                     _lastStateConnected = true;
-                    _lastPingSucceeded = true;
                 }
                 return true;
             }
             catch (OperationCanceledException)
             {
-                lock (_stateLock)
-                {
-                    _lastPingSucceeded = false;
-                }
                 return false;
             }
             catch (ObjectDisposedException)
             {
-                lock (_stateLock)
-                {
-                    _lastPingSucceeded = false;
-                }
                 return false;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -125,12 +104,7 @@ public sealed class DockerConnectionProvider : IDisposable
                     if (_lastStateConnected)
                     {
                         _lastStateConnected = false;
-                        _lastPingSucceeded = false;
                         ContainerTelemetry.TrackError("DockerConnectionProvider", "Daemon ping failed (first failure)", ex);
-                    }
-                    else
-                    {
-                        _lastPingSucceeded = false;
                     }
                 }
                 return false;

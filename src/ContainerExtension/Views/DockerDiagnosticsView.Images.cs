@@ -1,9 +1,6 @@
 // MA0004 (ConfigureAwait) is suppressed file-wide: Avalonia UI code whose awaits must resume on the UI thread.
 #pragma warning disable MA0004
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -18,17 +15,6 @@ namespace ContainerExtension.Views;
 /// </summary>
 public partial class DockerDiagnosticsView
 {
-    private static readonly string[] BinaryUnits = { "B", "KiB", "MiB", "GiB", "TiB" };
-
-    private static string FormatBytesBinary(long bytes)
-    {
-        if (bytes < 0) return "unknown";
-        double size = bytes;
-        int i = 0;
-        while (size >= 1024 && i < BinaryUnits.Length - 1) { size /= 1024; i++; }
-        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{size:F1} {BinaryUnits[i]}");
-    }
-
     /// <summary>Re-runs <see cref="PopulateImages"/> against the last cached image snapshot.</summary>
     private void RepopulateImagesFromCache()
     {
@@ -175,7 +161,7 @@ public partial class DockerDiagnosticsView
                 }
             }
 
-            var imageRow = CreateImageRow(repoTag, FormatBytesBinary(img.Size), FormatTimeAgo(img.Created), isHeader: false, existingGrid: existingGrid);
+            var imageRow = CreateImageRow(repoTag, ByteSize.Format(img.Size), FormatTimeAgo(img.Created), isHeader: false, existingGrid: existingGrid);
 
             var imageId = img.ID;
             Button removeBtn = null!;
@@ -264,10 +250,10 @@ public partial class DockerDiagnosticsView
                 Margin = new Thickness(0, 6)
             });
 
-            var summaryText = $"Total: {FormatBytesBinary(diskUsage.totalSizeBytes)}";
+            var summaryText = $"Total: {ByteSize.Format(diskUsage.totalSizeBytes)}";
             if (diskUsage.reclaimableBytes > 0)
             {
-                summaryText += $" · Reclaimable: {FormatBytesBinary(diskUsage.reclaimableBytes)}";
+                summaryText += $" · Reclaimable: {ByteSize.Format(diskUsage.reclaimableBytes)}";
             }
 
             newChildren.Add(new TextBlock

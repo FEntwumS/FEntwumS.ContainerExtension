@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using ContainerExtension;
 using ContainerExtension.Services.Docker;
 using Xunit;
 

@@ -3,18 +3,12 @@
 // best-effort catch blocks).
 #pragma warning disable MA0004, MA0006, S108
 using static ContainerExtension.Views.UIBuilderHelpers;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
-using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using Avalonia.Threading;
 
@@ -761,7 +755,7 @@ public partial class DockerDiagnosticsView
                         cpu = (cpuDelta / systemDelta) * stats.CPUStats.OnlineCPUs * 100.0;
                     }
                 }
-                var ramStr = FormatBytes((long)mem);
+                var ramStr = ByteSize.Format((long)mem);
                 var statsText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{cpu:F1}% CPU / {ramStr}");
                 state.View._liveStats[state.ContainerId] = statsText;
 

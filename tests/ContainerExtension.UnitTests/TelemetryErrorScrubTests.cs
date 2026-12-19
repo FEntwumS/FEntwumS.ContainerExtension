@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-using ContainerExtension;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;

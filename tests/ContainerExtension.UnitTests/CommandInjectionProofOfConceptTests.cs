@@ -1,9 +1,5 @@
-using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
 using ContainerExtension.Services.Docker;
 using OneWare.Essentials.ToolEngine;
 using Xunit;
