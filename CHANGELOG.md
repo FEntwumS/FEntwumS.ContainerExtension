@@ -520,7 +520,7 @@ and CLI-parity semantics on the measured evaluation path are unchanged.
 
 ### Fixed
 
-- The marketplace manifest advertised five versions (1.0.4–1.0.8) that were never published as releases, so selecting one in the OneWare Package Manager produced a hard, silent download failure. Only versions with a published artifact are now advertised.
+- The marketplace manifest advertised five versions (1.0.4-1.0.8) that were never published as releases, so selecting one in the OneWare Package Manager produced a hard, silent download failure. Only versions with a published artifact are now advertised.
 - The dashboard search filter mutated the cached telemetry snapshot in place, so after a filter had been applied the history view, trend sparklines, and resource aggregates continued to show only the filtered subset until the next reload. The cached snapshot is now returned as a copy.
 - Native-fallback execution accumulated tool output without the 32 MB cap enforced on the container path, so a host tool emitting an unbounded stream could exhaust IDE memory; both native-path output handlers now honor the same cap.
 - On the Windows named-pipe path the daemon-side auto-remove override added in 1.0.10 was also recorded as the shutdown reaper's removal decision, so a named-pipe container still tracked at teardown was stopped but not removed. The reaper now uses the user's configured auto-remove intent, restoring parity with the socket path.
