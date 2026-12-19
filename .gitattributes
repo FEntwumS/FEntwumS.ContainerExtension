@@ -60,6 +60,3 @@ docs/       export-ignore
 *.tar       binary
 *.pem       binary
 *.key       binary
-
-# -- GitHub Linguist Overrides ------------------------------------------------
-docker/oss-cad-suite/oss-cad-suite-build/**  linguist-vendored

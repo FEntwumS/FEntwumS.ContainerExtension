@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The `oss-cad-suite-build` submodule in `docker/oss-cad-suite` and its entry in `.gitmodules` are removed. No build read from it: the toolchain image is built from the OSS CAD Suite release tarball that the Dockerfile downloads and checks against its SHA-256, so a clone no longer needs `--recurse-submodules`.
+
 ## [1.2.8] - 2026-12-19
 
 Shows every memory value of the Container Dashboard in KiB, MiB and GiB with a decimal point, like the image and disk sizes, and has CI analyze the GitHub Actions workflows with CodeQL and scan the default branch every week. It also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer, names GitHub's private vulnerability reporting form in the security policy, describes a local test of `dev` in the contributing guide, and corrects the documentation where it no longer matched the code. How the extension runs a tool does not change. OneWare Studio 1.0.45 or later is still required.
