@@ -25,8 +25,9 @@ to any registry. Upstream
 `oss-cad-suite` arm64 releases omit GHDL, and GHDL is a required front end for the VHDL path
 (`ghdl --synth` precedes Yosys, and `ghdl` drives VHDL simulation). To keep a single image that
 satisfies the full VHDL and Verilog matrix across all device families, the image is built for amd64
-only. On an Apple Silicon (arm64) host the container therefore runs under the daemon's binary
-emulation layer (qemu via Rosetta/`binfmt`).
+only. On an Apple Silicon (arm64) host the amd64 image therefore runs under emulation by the container
+runtime (Rosetta 2 if the runtime uses it, as OrbStack does and Docker Desktop does when its Rosetta
+setting is on, otherwise QEMU), which is slower than native.
 
 The integration layer accommodates this through the **Image Platform** setting
 (`ContainerExtensionModule.PlatformSetting`, default `auto`), which applies to pulls. When set, it is

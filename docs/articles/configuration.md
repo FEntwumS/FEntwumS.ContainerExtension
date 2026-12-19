@@ -65,7 +65,7 @@ Each tool registered in OneWare Studio gets its own image override setting, dyna
 ```text
 ContainerImage_ghdl          -> fentwums/oss-cad-suite:latest
 ContainerImage_yosys         -> fentwums/oss-cad-suite:latest
-ContainerImage_nextpnr-ecp5  -> hdlc/impl/prjtrellis   (key is ContainerImage_ + tool name, lowercased)
+ContainerImage_nextpnr-ecp5  -> hdlc/impl:ecp5         (key is ContainerImage_ + tool name, lowercased)
 ```
 
 An empty field falls back to the image its placeholder names: the `docker.image` the tool's plugin declares, or else the Default Toolchain Image.
