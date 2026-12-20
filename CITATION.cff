@@ -16,6 +16,11 @@ authors:
     orcid: "https://orcid.org/0009-0003-7932-9043"
 date-released: "2026-12-19"
 version: "1.2.8"
+doi: 10.5281/zenodo.25451628
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25451629
+    description: The archived release 1.2.8 on Zenodo
 license: MIT
 repository-code: "https://github.com/FEntwumS/FEntwumS.ContainerExtension"
 keywords:
