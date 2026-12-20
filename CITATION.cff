@@ -9,8 +9,10 @@ abstract: >-
 authors:
   - family-names: Torun
     given-names: Mert
+    alias: mtorun0x7cd
     email: info@mtorun0x7cd.com
     affiliation: Technische Hochschule Köln
+    website: "https://mtorun0x7cd.com"
 date-released: "2026-12-19"
 version: "1.2.8"
 license: MIT
