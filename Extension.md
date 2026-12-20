@@ -35,3 +35,8 @@ or requiring a host toolchain install.
 
 Developed by Mert Torun as part of a Master's thesis at TH Köln (2026), openly available at
 [https://doi.org/10.57683/EPUB-3597](https://doi.org/10.57683/EPUB-3597).
+
+## Author
+
+**Mert Torun, M.Sc.**  
+[mtorun0x7cd](https://github.com/mtorun0x7cd) · [mtorun0x7cd.com](https://mtorun0x7cd.com)
