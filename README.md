@@ -160,6 +160,11 @@ a complete site with the API reference.
 
 If you use this software, cite it via [CITATION.cff](CITATION.cff).
 
+## Author
+
+**Mert Torun, M.Sc.**\
+[mtorun0x7cd](https://github.com/mtorun0x7cd) · [mtorun0x7cd.com](https://mtorun0x7cd.com)
+
 ## License
 
 [MIT](License.md) © 2025–2026 Mert Torun

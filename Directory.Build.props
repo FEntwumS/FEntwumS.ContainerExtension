@@ -67,7 +67,7 @@
     <PropertyGroup>
         <Authors>Mert Torun</Authors>
         <Company>TH Köln</Company>
-        <Copyright>© 2025 - 2026 Mert Torun</Copyright>
+        <Copyright>© 2025–2026 Mert Torun</Copyright>
         <RepositoryUrl>https://github.com/FEntwumS/FEntwumS.ContainerExtension</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
     </PropertyGroup>
