@@ -3,6 +3,7 @@
 [![Build](https://github.com/FEntwumS/FEntwumS.ContainerExtension/actions/workflows/dotnet.yml/badge.svg)](https://github.com/FEntwumS/FEntwumS.ContainerExtension/actions/workflows/dotnet.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](License.md)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25451628.svg)](https://doi.org/10.5281/zenodo.25451628)
 
 A [OneWare Studio](https://github.com/one-ware/OneWare) extension that runs the open-source FPGA toolchains
 of the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (GHDL, Yosys, nextpnr, gmpack, Icarus,
@@ -158,7 +159,9 @@ a complete site with the API reference.
 
 ## Citation
 
-If you use this software, cite it via [CITATION.cff](CITATION.cff).
+If you use this software, cite it via [CITATION.cff](CITATION.cff). Its releases are archived at Zenodo under
+[https://doi.org/10.5281/zenodo.25451628](https://doi.org/10.5281/zenodo.25451628), a DOI that resolves to the newest
+version.
 
 ## Author
 
