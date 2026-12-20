@@ -4,7 +4,7 @@
   "name": "OneWare Container Extension",
   "id": "ContainerExtension",
   "version": "1.2.8",
-  "description": "Transparent containerized execution of FPGA toolchains (GHDL, Yosys, nextpnr) with auto-runtime detection, live Docker dashboard, execution telemetry, and hardened container infrastructure.",
+  "description": "Transparent containerized execution of FPGA toolchains (GHDL, Yosys, nextpnr) with automatic runtime detection, a live Docker dashboard, execution telemetry, and hardened container infrastructure.",
   "license": "MIT",
   "iconUrl": "https://raw.githubusercontent.com/FEntwumS/FEntwumS.ContainerExtension/main/Icon.svg",
   "tabs": [
@@ -19,7 +19,7 @@
   ],
   "links": [
     {
-      "name": "Github",
+      "name": "GitHub",
       "url": "https://github.com/FEntwumS/FEntwumS.ContainerExtension"
     }
   ],
