@@ -36,6 +36,10 @@ or requiring a host toolchain install.
 Developed by Mert Torun as part of a Master's thesis at TH Köln (2026), openly available at
 [https://doi.org/10.57683/EPUB-3597](https://doi.org/10.57683/EPUB-3597).
 
+Releases are archived at Zenodo under
+[https://doi.org/10.5281/zenodo.25451628](https://doi.org/10.5281/zenodo.25451628), a DOI that resolves
+to the newest version.
+
 ## Author
 
 **Mert Torun, M.Sc.**  

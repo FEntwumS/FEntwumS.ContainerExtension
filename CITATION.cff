@@ -13,8 +13,17 @@ authors:
     email: info@mtorun0x7cd.com
     affiliation: TH Köln
     website: "https://mtorun0x7cd.com"
+    orcid: "https://orcid.org/0009-0003-7932-9043"
 date-released: "2026-12-19"
 version: "1.2.8"
+doi: 10.5281/zenodo.25451628
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25451629
+    description: The archived release 1.2.8 on Zenodo
+  - type: swh
+    value: "swh:1:dir:36531b63dcf985f551437171aef9a07ae9193b74"
+    description: The source tree of release 1.2.8 in the Software Heritage archive
 license: MIT
 repository-code: "https://github.com/FEntwumS/FEntwumS.ContainerExtension"
 keywords:
