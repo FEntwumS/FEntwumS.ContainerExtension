@@ -9,8 +9,10 @@ abstract: >-
 authors:
   - family-names: Torun
     given-names: Mert
+    alias: mtorun0x7cd
     email: info@mtorun0x7cd.com
-    affiliation: Technische Hochschule Köln
+    affiliation: TH Köln
+    website: "https://mtorun0x7cd.com"
 date-released: "2026-12-19"
 version: "1.2.8"
 license: MIT
@@ -41,7 +43,7 @@ references:
       - family-names: Torun
         given-names: Mert
     institution:
-      name: Technische Hochschule Köln
+      name: TH Köln
     year: 2026
     date-published: "2026-09-15"
     thesis-type: "Master's thesis"
