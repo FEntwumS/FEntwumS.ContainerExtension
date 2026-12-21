@@ -32,6 +32,13 @@ RUN wget --progress=dot:giga --retry-connrefused --read-timeout=60 --timeout=30 
     && rm -f /tmp/oss-cad-suite.tgz \
     && rm -rf /opt/oss-cad-suite/lib/python3*/test
 
+# Strip any suid/sgid bits from the prebuilt tools, then make the toolchain tree read-only. Fail closed:
+# a chmod failure aborts the build rather than shipping an unstripped binary. `find -exec ... +` still
+# exits 0 when no suid/sgid files are present. This runs here and not in the final stage, where changing
+# the modes would store every file of the suite a second time in a layer of its own.
+RUN find /opt/oss-cad-suite -xdev \( -perm -4000 -o -perm -2000 \) -type f -exec chmod a-s {} + \
+    && chmod -R a-w /opt/oss-cad-suite
+
 # Stage 2
 FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
@@ -68,14 +75,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-# Copy tools
-COPY --from=downloader /opt/oss-cad-suite /opt/oss-cad-suite
-
-# Strip any suid/sgid bits from the prebuilt tools, then make the toolchain tree read-only. Fail closed:
-# a chmod failure aborts the build rather than shipping an unstripped binary (the previous `|| true`
-# masked exactly that). `find -exec ... +` still exits 0 when no suid/sgid files are present.
-RUN find /opt/oss-cad-suite -xdev \( -perm -4000 -o -perm -2000 \) -type f -exec chmod a-s {} + \
-    && chmod -R a-w /opt/oss-cad-suite
+# Copy tools. The parent is copied, since COPY would create the named target folder itself as writable.
+COPY --from=downloader /opt /opt
 
 ENV PATH="/opt/oss-cad-suite/bin:${PATH}"
 WORKDIR /workspace
