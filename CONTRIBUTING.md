@@ -105,6 +105,14 @@ dotnet test OneWare.ContainerExtension.slnx -c Release
 
 Without the fixtures, the tests that need them fail instead of being skipped.
 
+On a Mac with an Apple chip, pull the two `hdlc/*` images that are published for `linux/amd64` alone before
+the first run, since the engine finds no build for the Mac's own processor and ten tests fail without them:
+
+```bash
+docker pull --platform linux/amd64 hdlc/formal:latest
+docker pull --platform linux/amd64 hdlc/nextpnr:latest
+```
+
 ## Code style
 
 - Follow the existing idiom; `dotnet format` and the in-build analyzers are authoritative.

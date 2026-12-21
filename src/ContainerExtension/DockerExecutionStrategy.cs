@@ -601,6 +601,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 hints += $"\n  Hint: The image '{image}' does not exist on Docker Hub or requires authentication.";
             }
         }
+        // The wording of Docker, of Docker with the containerd image store and of Podman.
+        if (ex.Message.Contains("no matching manifest for", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no match for platform in manifest", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no image found in manifest list for architecture", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no image found in image index for architecture", StringComparison.OrdinalIgnoreCase))
+        {
+            hints += $"\n  Hint: The image '{image}' is not published for the processor of this machine. In the settings, under Binary Management > Container Engine, set Image Platform to a platform it is published for, on a Mac with an Apple chip usually linux/amd64, and run the tool again.";
+        }
         if (ex.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
             (!refusedPull && ex.Message.Contains("access denied", StringComparison.OrdinalIgnoreCase)) ||
             ex is UnauthorizedAccessException ||

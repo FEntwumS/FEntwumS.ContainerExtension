@@ -20,7 +20,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | Image Pull Policy | ComboBox | `if-not-present` | When to pull a registry image: `always`, `if-not-present`, `never`. The build-only default image is never pulled under any policy; produce it with Build Local Image |
 
 > [!TIP]
-> On Apple Silicon Macs, set **Image Platform** to `linux/amd64` if your FPGA tool images don't have ARM builds.
+> On Apple Silicon Macs, set **Image Platform** to `linux/amd64` if your FPGA tool images don't have ARM builds. Without it, the pull of such an image fails with "no matching manifest for linux/arm64", and the error names this setting.
 
 ### Resource Limits
 
