@@ -589,8 +589,7 @@ internal sealed class ContainerRunner
             {
                 try
                 {
-                    await _client.Containers.RemoveContainerAsync(containerId,
-                        new ContainerRemoveParameters { Force = true }, CancellationToken.None).ConfigureAwait(false);
+                    await _client.Containers.RemoveContainerAsync(containerId, ContainerReaper.RemovalWithVolumes, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {

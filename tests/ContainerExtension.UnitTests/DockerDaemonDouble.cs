@@ -49,12 +49,19 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// <summary>
     /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with 0 before the
     /// answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
-    /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404.
+    /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404. Each has an anonymous volume,
+    /// as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
 
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The ids of the containers whose anonymous volume exists at the double. As at a daemon, the volume goes with a
+    /// container that was created with AutoRemove, and with a removal that asks for it.
+    /// </summary>
+    public ConcurrentDictionary<string, bool> AnonymousVolumes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Starts a stand-in daemon on <paramref name="port"/> that reports <paramref name="apiVersion"/>, with
@@ -152,6 +159,7 @@ internal sealed class DockerDaemonDouble : IDisposable
         {
             var created = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
             Containers[created] = requestBody.Contains("\"AutoRemove\":true", StringComparison.Ordinal);
+            AnonymousVolumes[created] = true;
             return JsonAnswer("201 Created", $"{{\"Id\":\"{created}\",\"Warnings\":[]}}");
         }
         if (!Containers.TryGetValue(id, out var autoRemove))
@@ -171,7 +179,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 if (autoRemove)
                 {
                     Containers.TryRemove(id, out _);
+                    AnonymousVolumes.TryRemove(id, out _);
                 }
+                return JsonAnswer("204 No Content", "");
+            case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
                 return JsonAnswer("200 OK", "{\"StatusCode\":0}");
@@ -179,6 +190,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
             case "DELETE":
                 Containers.TryRemove(id, out _);
+                if (path.Split('?')[^1].Split('&').Any(parameter => parameter is "v=1" or "v=true"))
+                {
+                    AnonymousVolumes.TryRemove(id, out _);
+                }
                 return JsonAnswer("204 No Content", "");
             default:
                 return JsonAnswer("404 Not Found", "{\"message\":\"not served by the double\"}");

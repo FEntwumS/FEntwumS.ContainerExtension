@@ -26,12 +26,50 @@ public sealed class LeftoverContainerSweepTests
         await ContainerReaper.ReapLeftoverContainersAsync(operations, new MockSettingsService(), TestContext.Current.CancellationToken);
 
         var recorder = RecordingContainerOperations.Of(operations);
-        Assert.Equal(new[] { "a1" }, recorder.Removed);
+        Assert.Equal(new[] { "a1" }, recorder.Removed.Keys);
+        Assert.True(recorder.Removed["a1"].RemoveVolumes);
         var query = Assert.Single(recorder.Queries);
         Assert.True(query.All);
         Assert.Equal(new[] { "containerextension-" }, query.Filters["name"].Keys);
         Assert.Equal(new[] { "created", "dead", "exited" }, query.Filters["status"].Keys.Order(StringComparer.Ordinal));
         Assert.Equal(new[] { "io.github.fentwums.container-extension=true" }, query.Filters["label"].Keys);
+    }
+
+    [Fact]
+    public async Task ReapLeftoverContainers_WithoutAPrefix_GoesByTheLabelAlone()
+    {
+        var settings = new MockSettingsService();
+        settings.SetSettingValue(ContainerExtensionModule.ContainerNamePrefixSetting, "");
+        var operations = RecordingContainerOperations.Create(
+            Container("a1", "/ghdl-120000000-1-abcd1234", ownedByTheExtension: true),
+            Container("c3", "/postgres", ownedByTheExtension: false));
+
+        await ContainerReaper.ReapLeftoverContainersAsync(operations, settings, TestContext.Current.CancellationToken);
+
+        var recorder = RecordingContainerOperations.Of(operations);
+        Assert.Equal(new[] { "a1" }, recorder.Removed.Keys);
+        var query = Assert.Single(recorder.Queries);
+        Assert.DoesNotContain("name", query.Filters.Keys);
+        Assert.Equal(new[] { "io.github.fentwums.container-extension=true" }, query.Filters["label"].Keys);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StopAndRemoveContainer_AtTheExitOfTheHost_TakesTheAnonymousVolumeWithTheContainer(bool autoRemove)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.RunsContainers = true;
+        using var configuration = new DockerClientConfiguration(new Uri($"http://127.0.0.1:{port}"));
+        using var client = configuration.CreateClient();
+        var container = await client.Containers.CreateContainerAsync(new CreateContainerParameters { Image = "tool" }, ct);
+
+        await ContainerReaper.StopAndRemoveContainerAsync(client, container.ID, autoRemove, ct);
+
+        Assert.Equal(autoRemove ? 0 : 1, daemon.Containers.Count);
+        Assert.Equal(autoRemove ? 0 : 1, daemon.AnonymousVolumes.Count);
     }
 
     [Fact]
@@ -164,7 +202,8 @@ internal class RecordingContainerOperations : DispatchProxy
 
     public List<ContainersListParameters> Queries { get; } = [];
 
-    public List<string> Removed { get; } = [];
+    /// <summary>The removed containers, each with the parameters of its removal.</summary>
+    public Dictionary<string, ContainerRemoveParameters> Removed { get; } = new(StringComparer.Ordinal);
 
     public static IContainerOperations Create(params ContainerListResponse[] listed)
     {
@@ -183,7 +222,7 @@ internal class RecordingContainerOperations : DispatchProxy
                 Queries.Add((ContainersListParameters)args![0]!);
                 return Task.FromResult(_listed);
             case nameof(IContainerOperations.RemoveContainerAsync):
-                Removed.Add((string)args![0]!);
+                Removed.Add((string)args![0]!, (ContainerRemoveParameters)args[1]!);
                 return Task.CompletedTask;
             default:
                 throw new NotSupportedException($"The sweep is not expected to call {targetMethod?.Name}.");

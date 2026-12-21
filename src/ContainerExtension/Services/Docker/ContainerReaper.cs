@@ -25,6 +25,12 @@ internal static class ContainerReaper
     internal static void Untrack(string idOrName) => Active.TryRemove(idOrName, out _);
 
     /// <summary>
+    /// The parameters of every removal the extension does on its own: it takes the anonymous volumes of the container
+    /// along, as the daemon does for a container created with <c>--rm</c>.
+    /// </summary>
+    internal static ContainerRemoveParameters RemovalWithVolumes => new() { Force = true, RemoveVolumes = true };
+
+    /// <summary>
     /// Installs process-exit and Ctrl-C reaping for <paramref name="client"/>, once per process. Returns
     /// true if this call became the owner (installed the handlers); false if another client already owns
     /// teardown.
@@ -140,14 +146,14 @@ internal static class ContainerReaper
         }
     }
 
-    private static async Task StopAndRemoveContainerAsync(DockerClient client, string key, bool shouldAutoRemove, CancellationToken ct)
+    internal static async Task StopAndRemoveContainerAsync(DockerClient client, string key, bool shouldAutoRemove, CancellationToken ct)
     {
         try
         {
             await client.Containers.StopContainerAsync(key, new ContainerStopParameters { WaitBeforeKillSeconds = 1 }, ct).ConfigureAwait(false);
             if (shouldAutoRemove)
             {
-                await client.Containers.RemoveContainerAsync(key, new ContainerRemoveParameters { Force = true }, ct).ConfigureAwait(false);
+                await client.Containers.RemoveContainerAsync(key, RemovalWithVolumes, ct).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -159,7 +165,8 @@ internal static class ContainerReaper
     /// <summary>
     /// Removes, at startup, the stopped containers that an earlier session left behind: every exited, dead or
     /// created container that carries <see cref="ContainerExtensionModule.ContainerOwnerLabel"/> and whose name
-    /// starts with the Container Name Prefix. A container without the label stays, whatever its name: it belongs
+    /// starts with the Container Name Prefix; when the prefix is empty, the label decides alone. A container without
+    /// the label stays, whatever its name: it belongs
     /// to another tool or to an earlier version of the extension. With Auto-Remove off the user keeps stopped
     /// containers on purpose, so nothing is removed. A failure to remove one is recorded and the sweep goes on;
     /// a cancellation ends it.
@@ -171,22 +178,18 @@ internal static class ContainerReaper
             return;
         }
 
-        var prefix = settings.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, (string?)null);
-        if (string.IsNullOrWhiteSpace(prefix))
+        var prefix = (settings.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, (string?)null) ?? "").Trim();
+        var filters = new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
         {
-            return;
+            { "status", new Dictionary<string, bool>(StringComparer.Ordinal) { { "exited", true }, { "dead", true }, { "created", true } } },
+            { "label", new Dictionary<string, bool>(StringComparer.Ordinal) { { $"{ContainerExtensionModule.ContainerOwnerLabel}=true", true } } },
+        };
+        if (prefix.Length > 0)
+        {
+            filters["name"] = new Dictionary<string, bool>(StringComparer.Ordinal) { { prefix, true } };
         }
 
-        var leftovers = await containers.ListContainersAsync(new ContainersListParameters
-        {
-            All = true,
-            Filters = new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
-            {
-                { "name", new Dictionary<string, bool>(StringComparer.Ordinal) { { prefix, true } } },
-                { "status", new Dictionary<string, bool>(StringComparer.Ordinal) { { "exited", true }, { "dead", true }, { "created", true } } },
-                { "label", new Dictionary<string, bool>(StringComparer.Ordinal) { { $"{ContainerExtensionModule.ContainerOwnerLabel}=true", true } } },
-            },
-        }, ct).ConfigureAwait(false);
+        var leftovers = await containers.ListContainersAsync(new ContainersListParameters { All = true, Filters = filters }, ct).ConfigureAwait(false);
         if (leftovers == null)
         {
             return;
@@ -195,9 +198,9 @@ internal static class ContainerReaper
         foreach (var container in leftovers)
         {
             if (container == null || string.IsNullOrEmpty(container.ID)) continue;
-            var matchesPrefix = container.Names != null && container.Names.Any(n =>
+            var matchesPrefix = prefix.Length == 0 || (container.Names != null && container.Names.Any(n =>
                 n != null && (n.StartsWith(prefix, StringComparison.Ordinal) ||
-                             n.StartsWith($"/{prefix}", StringComparison.Ordinal)));
+                             n.StartsWith($"/{prefix}", StringComparison.Ordinal))));
             var ownedByTheExtension = container.Labels != null
                 && container.Labels.TryGetValue(ContainerExtensionModule.ContainerOwnerLabel, out var owner)
                 && string.Equals(owner, "true", StringComparison.Ordinal);
@@ -205,7 +208,7 @@ internal static class ContainerReaper
             var names = container.Names != null ? string.Join(", ", container.Names) : container.ID;
             try
             {
-                await containers.RemoveContainerAsync(container.ID, new ContainerRemoveParameters { Force = true }, ct).ConfigureAwait(false);
+                await containers.RemoveContainerAsync(container.ID, RemovalWithVolumes, ct).ConfigureAwait(false);
                 await Console.Out.WriteLineAsync($"[ContainerExtension] Reaped dangling container: {names}").ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)

@@ -61,6 +61,7 @@ public sealed class QuickToolTests : IDisposable
         Assert.Contains("done", output, StringComparison.Ordinal);
         // With Auto-Remove on the container is gone once the run has ended; with it off the user keeps it.
         Assert.Equal(autoRemove ? 0 : 1, daemon.Containers.Count);
+        Assert.Equal(autoRemove ? 0 : 1, daemon.AnonymousVolumes.Count);
         // The copied command removes its container as the run does.
         Assert.Equal(autoRemove, ContainerTelemetry.GetRecentEntries(1)[0].DockerRunCommand!.Contains(" --rm ", StringComparison.Ordinal));
     }

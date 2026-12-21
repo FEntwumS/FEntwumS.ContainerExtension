@@ -139,14 +139,14 @@ docker run --rm --name containerextension-ghdl-143012345-1-1a2b3c4d --user 501:2
 
 ### Orphan Containers After IDE Crash
 
-The extension automatically cleans up dangling containers when the IDE process exits (through an `AppDomain.ProcessExit` handler). After a crash, with **Auto-Remove Containers** on, it removes the stopped containers that remain at its next start. It removes only its own: every container it creates carries the label `io.github.fentwums.container-extension=true`, and the name must start with the **Container Name Prefix**. To find or remove them by hand:
+The extension automatically cleans up dangling containers when the IDE process exits (through an `AppDomain.ProcessExit` handler). After a crash, with **Auto-Remove Containers** on, it removes the stopped containers that remain at its next start. It removes only its own: every container it creates carries the label `io.github.fentwums.container-extension=true`, and the name must start with the **Container Name Prefix** unless that is empty. The anonymous volumes of a container are removed with it. To find or remove them by hand:
 
 ```bash
 # List the extension's containers
 docker ps -a --filter label=io.github.fentwums.container-extension=true
 
 # Remove them
-docker rm -f $(docker ps -aq --filter label=io.github.fentwums.container-extension=true)
+docker rm -f -v $(docker ps -aq --filter label=io.github.fentwums.container-extension=true)
 ```
 
 Containers of versions before 1.1.5 carry no label; list them by the prefix with `docker ps -a --filter name=containerextension-`, which also matches containers of other tools whose name contains it.
