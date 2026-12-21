@@ -61,7 +61,7 @@ The Container Dashboard provides:
 
 | Section | Description |
 | ------- | ----------- |
-| **Quick Actions** | One-click pull, prune, and hello-world test buttons |
+| **Quick Actions** | One-click buttons that switch all tools to Docker or back to native, copy the `docker run` command, pull, build and prune images, and test the engine. Those that need the daemon are disabled while it is offline |
 | **Connection Status** | Daemon health, Docker version, OS, CPU/RAM info |
 | **Containers** | Live container list with stop/remove/view-logs buttons |
 | **Images & Disk** | Cached images with sizes, reclaimable space indicator |
