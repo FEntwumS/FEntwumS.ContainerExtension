@@ -713,7 +713,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
         var args = command.Arguments.ToList();
         bool isElabOrMakeOrRun = args.Any(a => a != null && (a.Equals("-m", StringComparison.Ordinal) || a.Equals("-e", StringComparison.Ordinal) || a.Equals("-r", StringComparison.Ordinal)));
-        if (!isElabOrMakeOrRun)
+        if (!isElabOrMakeOrRun || Services.Docker.DockerCommandBuilder.GhdlReadsSourceFiles(args))
         {
             return false;
         }

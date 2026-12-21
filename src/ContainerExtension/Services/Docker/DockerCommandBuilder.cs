@@ -340,6 +340,7 @@ internal static class DockerCommandBuilder
             bool isGhdlMakeOrElabOrRun = false;
             var rawExe = command.Executable ?? command.ToolName ?? "";
             if (rawExe.Contains("ghdl", StringComparison.OrdinalIgnoreCase) &&
+                !GhdlReadsSourceFiles(argsList) &&
                 argsList.Any(arg => arg != null && (
                     arg.Equals("-m", StringComparison.Ordinal) ||
                     arg.Equals("-e", StringComparison.Ordinal) ||
@@ -690,6 +691,15 @@ internal static class DockerCommandBuilder
         }
 
         return createParams;
+    }
+
+    // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in
+    // `ghdl --synth a.vhd b.vhd -e top` or `ghdl -c a.vhd -r top`. GHDL reads its command from the first argument, so
+    // a call that begins with -e, -r or -m names units only.
+    internal static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
+    {
+        var command = arguments.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
+        return command is not ("-m" or "-e" or "-r" or "--elab" or "--run") && arguments.Any(a => a is "-e" or "-r");
     }
 
     // The host folder a folder argument names: a container path below /workspace lies below the mounted folder, any
