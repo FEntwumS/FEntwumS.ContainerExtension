@@ -142,33 +142,6 @@ public sealed class DockerContainerManager : IDisposable
         }
     }
 
-    public async Task<ContainerInspectResponse?> InspectContainerAsync(string containerId, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(containerId)) return null;
-        try
-        {
-            ValidateContainerName(containerId);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-        try
-        {
-            var res = await _client.Containers.InspectContainerAsync(containerId, ct).ConfigureAwait(false);
-            if (res != null)
-            {
-                res.NetworkSettings ??= new NetworkSettings();
-                res.NetworkSettings.Networks ??= new Dictionary<string, EndpointSettings>(4, StringComparer.Ordinal);
-            }
-            return res;
-        }
-        catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-    }
-
     public async Task StopContainerAsync(string containerId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(containerId))

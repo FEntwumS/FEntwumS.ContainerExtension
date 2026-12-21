@@ -1063,9 +1063,6 @@ internal class GhcrTokenResponse
 {
     [JsonPropertyName("token")] public string? Token { get; set; }
     [JsonPropertyName("access_token")] public string? AccessToken { get; set; }
-    // Mirror the GHCR token payload; serializer-bound and retained for forward use (token lifetime handling).
-    [JsonPropertyName("expires_in")] public int? ExpiresIn { get; set; }
-    [JsonPropertyName("issued_at")] public string? IssuedAt { get; set; }
 }
 
 [JsonSerializable(typeof(HubResponse))]

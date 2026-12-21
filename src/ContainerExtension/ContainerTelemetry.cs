@@ -749,7 +749,7 @@ public static partial class ContainerTelemetry
       string image, string tool, double durationSeconds, long exitCode, string? imageDigest = null,
       bool wasCancelled = false, string? dockerRunCommand = null, long? peakMemoryBytes = null,
       double? maxCpuPercent = null, bool oomKilled = false, int maxEntries = 0, string? errorMessage = null,
-      string? rawDockerRunCommand = null, bool isDebug = false)
+      string? rawDockerRunCommand = null)
     {
         if (Volatile.Read(ref _isShutdown) == 1)
         {
@@ -766,10 +766,6 @@ public static partial class ContainerTelemetry
             return;
         }
         if (rank == 1 && exitCode == 0 && errorMessage == null && !wasCancelled)
-        {
-            return;
-        }
-        if (!IsVerbose && isDebug)
         {
             return;
         }
