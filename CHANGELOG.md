@@ -6,8 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The toolchain image is built from the OSS CAD Suite release 2026-12-21, which Build Local Image offers as `Pinned 2026-12-21 (recommended)`, instead of 2026-12-18; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image was built, and small designs ran in it through synthesis, place and route and packing for iCE40, ECP5, Gowin and GateMate, through simulation with Icarus Verilog and Verilator, and through analysis, elaboration and synthesis with GHDL.
+- The toolchain image takes 3.53 GB instead of 6.34 GB, measured with the same OSS CAD Suite release. The step that makes the toolchain read-only stored every file a second time in a layer of its own; it now runs before the files are copied into the image. The toolchain in the image is read-only as before.
+- The toolchain image has no health check anymore. Nothing read its result, and it started `yosys -V` in the container of every run that lasted longer than 5 s, and again every 30 s.
+- CI builds and scans the toolchain image for `dev` only, and no longer a second time when the same content reaches `main`.
+- The build-time analyzer Meziantou.Analyzer is updated from 3.0.358 to 3.0.359. It does not ship with the extension.
+- The source archives of a release contain `docs/`, `tests/` and `.github/`. Previously, they were left out, so links of the README led nowhere in such an archive and the solution could not be built from it. The release package is not affected.
+- The extension is still built against OneWare.Essentials 1.0.45. OneWare Studio 1.0.48, the newest release, changes nothing that the extension uses.
+
 ### Fixed
 
+- The toolchain image can be built on a Mac with Apple Silicon again. Previously, the build ended with "Cannot open: Function not implemented" while the archive of the toolchain was extracted, since the `tar` of the Ubuntu base image uses a system call that the emulation of x86-64 programs there does not have. This was seen with OrbStack on the base images of the releases 1.2.4 to 1.2.8.
 - An image without a tag is pulled as its `latest` tag alone, as `docker pull` does. Previously, the daemon was asked for the image without a tag and downloaded every tag of it.
 - The Toolchain Environment box of the Container Dashboard shows the image that runs use, and a selection that was saved in the settings is shown there as well. Previously, it could show another version than the one set.
 - The Execution History shows the runs of a log file larger than 32 KiB. Previously, it showed none of them.
@@ -20,19 +31,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the pull policy `never`, nothing is pulled when OneWare Studio starts. Previously, a missing default image from a registry was pulled at the start under every policy.
 - `ghdl --synth` and `ghdl -c` receive the source files they are given, as in `ghdl --synth a.vhd b.vhd -e top`. Previously, the files were rewritten to the names of units, and `--synth` failed because it found no such files.
 - A run no longer depends on the Container Runtime Path, which only the copied commands and the dashboard's terminal commands use. Previously, a path with a character that these commands refuse, such as an apostrophe, was accepted in the settings and then made every run fail. Such a run now has no command in the Execution History.
-- A run leaves no empty folder behind for an argument with a slash that names no output, such as the object `top/u1/reg_q` in a Yosys script, the plusarg `+incdir+rtl/inc` or a missing source file. It still creates the missing folder of every path in its arguments, since most tools write only into folders that exist, and now removes those that are still empty when it has ended. The limitations guide names the one case in which such a folder stays.
+- A run leaves no empty folder behind for an argument with a slash that names no output, such as the object `top/u1/reg_q` in a Yosys script, the plusarg `+incdir+rtl/inc` or a missing source file. It still creates the missing folder of every path in its arguments, since most tools write only into folders that exist, and now removes those that are still empty when it has ended. The limitations guide names the cases in which such a folder stays.
 - An absolute path below a folder with an `=` in its name, such as `/home/me/clk=50MHz/top.v`, is mapped into the container. Previously, it was split at the `=`, so the tool did not find the file or the run was refused.
 - A tool that ends before the run has asked for its exit code no longer fails with "No such container", which happened over a slow connection to the daemon. The run now removes its container itself on every connection, as it did on the Windows named pipe, instead of leaving that to the daemon. Like the daemon, it removes the anonymous volumes with the container. After a crash of OneWare Studio, a container that ends later stays until the next start, which removes it, now also when the Container Name Prefix is empty.
 - The Container Dashboard lists the tags of an image from a registry with a port, such as `localhost:5000/tool`. Previously, such a registry was never asked.
+- The quick actions **All to Docker**, **All to Native** and **Copy Docker Run** can be used while the daemon is offline. Previously, all quick actions were disabled then, although **All to Native** is needed just then, and each tool had to be set to native by hand.
+- The settings form of the Container Dashboard says that the timestamps go before the extension's own messages. Previously, it said that they go before the output of a tool in the log windows.
 
 ### Removed
 
 - Code that the extension did not use: the methods `GetDiskUsageSummaryAsync`, `InspectContainerAsync` and `GetContainerLogsAsync`, a lock that was only taken for reading, the parameter `isDebug` of `ContainerTelemetry.LogExecution`, and two fields of the registry token.
 - The `oss-cad-suite-build` submodule in `docker/oss-cad-suite` and its entry in `.gitmodules` are removed. No build read from it: the toolchain image is built from the OSS CAD Suite release tarball that the Dockerfile downloads and checks against its SHA-256, so a clone no longer needs `--recurse-submodules`.
 
+### Documentation
+
+- The README and the store readme have an author section, and the description in the extension list is shorter.
+- The README, the store readme and `CITATION.cff` carry the DOI of the extension at Zenodo, and `CITATION.cff` the Software Heritage identifier of release 1.2.8 and the author's ORCID iD.
+- The configuration guide says how the values of a `.env` file are read: where a `#` begins a comment, what quotes do, and that backticks and command substitutions such as `$(date)` are removed. It also says for which arguments a run creates folders, which `ghdl` calls keep their source files, and what happens under a runtime path that the copied commands refuse.
+- The limitations guide lists the programs that OneWare Studio offers by names the toolchain image does not carry: `nextpnr-machxo2`, `nextpnr-gowin` and `gmupack`. It also says when a folder that a run creates for an output can be seen or stays empty.
+- The getting-started guide and the README of `docker/` give the download and the size of the toolchain image, and the getting-started guide lists all quick actions.
+- The release flow of the contributing guide begins with the pin of the toolchain image, and the guide says that Dependabot's security updates target `dev`, the default branch. It also names the images that the container tests need on a Mac with an Apple chip.
+
 ### Tests
 
-- New tests cover the fixes above except the one of the log window, which needs a window and was checked with Avalonia's headless platform. The stand-in daemon of the tests reads the body of a request and can create, run and remove containers.
+- New tests cover the fixes of runs, settings, the history and the registry client. Those of the log window and of the quick actions need a window and were checked with Avalonia's headless platform instead, and the toolchain image was checked by building it. The stand-in daemon of the tests reads the body of a request and can create, run and remove containers with their anonymous volumes.
+- Eight container tests that expect a tool to refuse its input run in an image that has the tool and check its message. Previously, their image did not have it, so they passed whatever the tool would have said.
 
 ## [1.2.8] - 2026-12-19
 
