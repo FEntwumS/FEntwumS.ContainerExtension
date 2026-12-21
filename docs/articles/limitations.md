@@ -73,6 +73,17 @@ before the image is pulled, with an error that names the folder and, where a sym
 a path with a colon, the place it resolves to. Rename the folder or move it to a path without a
 colon.
 
+## Program names of OneWare Studio that the image does not carry
+
+OneWare Studio offers some programs of the OSS CAD Suite by names that the suite no longer or never
+had. Such a call fails in the container, as it does with a native installation of the same suite.
+Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-21, these are:
+
+- `nextpnr-machxo2` and `nextpnr-gowin`, two choices of the **NextPnr Tool** setting. Both device
+  families are part of `nextpnr-himbaechel`, which is a choice of the same setting; it takes the device
+  with `--device` and its other options in a form of its own.
+- `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
+
 ## The container E2E suite is gated out of CI
 
 The end-to-end suite in `tests/ContainerExtension.UnitTests/DockerExecutionE2ETests.cs` exercises the
