@@ -1103,6 +1103,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         // daemon-independent; running them first rejects a malformed command immediately instead of
         // first blocking on EnsureInitializedAsync, which — on a host with no reachable daemon — waits
         // on the background connect and would otherwise hang before the command is ever inspected.
+        // The host shows what the error handler gets, not the returned text, so a refusal goes to both.
+        (bool success, string output) Refuse(string reason)
+        {
+            SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Error] {reason}"));
+            return (false, reason);
+        }
+
         var executable = (command.Executable ?? command.ToolName ?? string.Empty).Trim('\r', '\n', ' ', '\t');
         executable = Services.Docker.DockerCommandBuilder.HealEscapedPaths(executable);
 
@@ -1113,14 +1120,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             if (exeName.AsSpan().ContainsAny(DockerCommandBuilder.ShellSpecialChars))
             {
-                return (false, "Command executable contains prohibited shell control characters.");
+                return Refuse("Command executable contains prohibited shell control characters.");
             }
 
             foreach (var ch in exeName)
             {
                 if (char.IsControl(ch))
                 {
-                    return (false, "Command executable contains invalid control characters.");
+                    return Refuse("Command executable contains invalid control characters.");
                 }
             }
         }
@@ -1139,7 +1146,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
                     if (hasForbidden)
                     {
-                        return (false, "Nested shell expansion or command separators detected in argument: " + arg);
+                        return Refuse("Nested shell expansion or command separators detected in argument: " + arg);
                     }
                 }
             }
