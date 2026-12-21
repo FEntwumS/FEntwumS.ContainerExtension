@@ -1773,10 +1773,10 @@ public static partial class ContainerTelemetry
                                     var lineBytes = new List<byte>();
                                     try
                                     {
-                                        int start = 0;
                                         int bytesRead;
                                         while ((bytesRead = stream.Read(buffer, 0, buffer.Length)) > 0)
                                         {
+                                            int start = 0;
                                             for (int i = 0; i < bytesRead; i++)
                                             {
                                                 if (buffer[i] == '\n')
