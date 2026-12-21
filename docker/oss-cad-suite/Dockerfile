@@ -7,8 +7,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    libarchive-tools \
     wget \
-    tar \
     && rm -rf /var/lib/apt/lists/*
 
 # OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
@@ -21,12 +21,14 @@ ARG ARCH=linux-x64
 # mismatch.
 ARG OSS_CAD_SUITE_SHA256=1b4061d7cb9ee4ead1d36df36a153a7f4dbbd34a7ae9bc460a7009bb51c0bdb2
 
-# Download and verify integrity before extraction
+# Download and verify integrity before extraction. bsdtar extracts, since the GNU tar of this base image
+# calls openat2, which the x86-64 emulation on Apple Silicon does not implement: there it ends with
+# "Function not implemented".
 RUN wget --progress=dot:giga --retry-connrefused --read-timeout=60 --timeout=30 -O /tmp/oss-cad-suite.tgz \
     "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${RELEASE_TAG}/oss-cad-suite-${ARCH}-${RELEASE_DATE}.tgz" \
     && echo "${OSS_CAD_SUITE_SHA256}  /tmp/oss-cad-suite.tgz" | sha256sum -c - \
     && mkdir -p /opt \
-    && tar xzf /tmp/oss-cad-suite.tgz -C /opt \
+    && bsdtar -xzf /tmp/oss-cad-suite.tgz -C /opt \
     && rm -f /tmp/oss-cad-suite.tgz \
     && rm -rf /opt/oss-cad-suite/lib/python3*/test
 
