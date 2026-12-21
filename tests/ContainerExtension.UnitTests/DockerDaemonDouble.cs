@@ -11,7 +11,7 @@ namespace ContainerExtension.UnitTests;
 /// <c>GET /_ping</c> with <c>OK</c> and any other request with 404, closes each connection after its answer and
 /// records the path of every request. With <see cref="OnImageInspect"/> set, it also answers the inspection of an
 /// image, as if the image were present, after running that action. <see cref="OnContainerCreate"/> lets a test hold
-/// the creation of a container back.
+/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once.
 /// </summary>
 internal sealed class DockerDaemonDouble : IDisposable
 {
@@ -41,9 +41,20 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action? OnImageInspect { get; set; }
 
     /// <summary>
-    /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404.
+    /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404 unless
+    /// <see cref="RunsContainers"/> is set.
     /// </summary>
     public Action<string>? OnContainerCreate { get; set; }
+
+    /// <summary>
+    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with 0 before the
+    /// answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
+    /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404.
+    /// </summary>
+    public bool RunsContainers { get; set; }
+
+    /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
+    public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Starts a stand-in daemon on <paramref name="port"/> that reports <paramref name="apiVersion"/>, with
@@ -107,6 +118,12 @@ internal sealed class DockerDaemonDouble : IDisposable
                 {
                     OnContainerCreate?.Invoke(requestBody);
                 }
+                if (RunsContainers && path.Contains("/containers/", StringComparison.Ordinal))
+                {
+                    await stream.WriteAsync(AnswerForContainer(parts[0], path, requestBody), _stop.Token);
+                    await stream.FlushAsync(_stop.Token);
+                    return;
+                }
                 var (status, body) = isImageInspect
                     ? ("200 OK", "{\"Id\":\"sha256:0\"}")
                     : path.EndsWith("/version", StringComparison.Ordinal)
@@ -114,17 +131,57 @@ internal sealed class DockerDaemonDouble : IDisposable
                     : path.EndsWith("/_ping", StringComparison.Ordinal)
                         ? ("200 OK", "OK")
                         : ("404 Not Found", "{\"message\":\"not served by the double\"}");
-                var content = Encoding.UTF8.GetBytes(body);
-                var head = Encoding.ASCII.GetBytes(
-                    $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {content.Length}\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(head, _stop.Token);
-                await stream.WriteAsync(content, _stop.Token);
+                await stream.WriteAsync(JsonAnswer(status, body), _stop.Token);
                 await stream.FlushAsync(_stop.Token);
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or SocketException)
             {
                 // The client went away or the double stopped; there is nobody left to answer.
             }
+        }
+    }
+
+    private static byte[] JsonAnswer(string status, string body) => Encoding.UTF8.GetBytes(
+        $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}");
+
+    private byte[] AnswerForContainer(string method, string path, string requestBody)
+    {
+        var segments = path[(path.IndexOf("/containers/", StringComparison.Ordinal) + "/containers/".Length)..].Split('?')[0].Split('/');
+        var (id, action) = (segments[0], segments.Length > 1 ? segments[1] : method);
+        if (id == "create")
+        {
+            var created = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+            Containers[created] = requestBody.Contains("\"AutoRemove\":true", StringComparison.Ordinal);
+            return JsonAnswer("201 Created", $"{{\"Id\":\"{created}\",\"Warnings\":[]}}");
+        }
+        if (!Containers.TryGetValue(id, out var autoRemove))
+        {
+            return JsonAnswer("404 Not Found", $"{{\"message\":\"No such container: {id}\"}}");
+        }
+        switch (action)
+        {
+            case "attach":
+                // One frame of the multiplexed stream: 1 for stdout, three zeros, the length in four bytes, the text.
+                return
+                [
+                    .. "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n"u8,
+                    1, 0, 0, 0, 0, 0, 0, 5, .. "done\n"u8,
+                ];
+            case "start":
+                if (autoRemove)
+                {
+                    Containers.TryRemove(id, out _);
+                }
+                return JsonAnswer("204 No Content", "");
+            case "wait":
+                return JsonAnswer("200 OK", "{\"StatusCode\":0}");
+            case "json":
+                return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
+            case "DELETE":
+                Containers.TryRemove(id, out _);
+                return JsonAnswer("204 No Content", "");
+            default:
+                return JsonAnswer("404 Not Found", "{\"message\":\"not served by the double\"}");
         }
     }
 

@@ -55,15 +55,6 @@ internal sealed class ContainerRunner
         return hasTagOrDigest ? image : image + ":latest";
     }
 
-    /// <summary>
-    /// Whether a run removes its container itself at the end. Only with Auto-Remove on: the daemon then removes a
-    /// container that ran to completion, except on the named pipe, where Auto-Remove is off at the daemon so that
-    /// the log stream, opened after the start, can drain; a run that stopped short or was cancelled is removed
-    /// either way. With Auto-Remove off the user keeps the container, on every endpoint.
-    /// </summary>
-    internal static bool ShouldRemoveAtEnd(bool autoRemove, bool useLogsStreaming, bool ranToCompletion, bool cancelled) =>
-        autoRemove && (useLogsStreaming || !ranToCompletion || cancelled);
-
     internal async Task<string?> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
     {
         string? imageDigest = null;
@@ -293,16 +284,13 @@ internal sealed class ContainerRunner
         // stream reports CanCloseWrite == false, so attach is unusable over npipe — the Docker Desktop
         // default endpoint. Since the strategy only ever reads stdout/stderr and never writes stdin, on
         // npipe it streams output through the non-hijacked logs-follow endpoint instead: same
-        // multiplexed framing, no write-close requirement. That stream is opened after the container
-        // starts, so auto-remove is disabled on this path to stop a fast-exiting container from being
-        // reaped before its logs drain; it is force-removed explicitly in the finally.
+        // multiplexed framing, no write-close requirement.
         var useLogsStreaming = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
-        // The reaper's force-remove gate must reflect the user's actual Auto-Remove intent, not the
-        // daemon-side npipe workaround. Capture it before the override below clobbers HostConfig.AutoRemove
-        // to false: otherwise an npipe container still tracked at teardown would be stopped but never
-        // removed, diverging from the socket path which inherits the user's setting verbatim.
+        // The run removes its container itself, in the finally below, and never leaves that to the daemon: a tool can
+        // end before the run asks for its exit code or, on npipe, for its output, and the daemon would have removed
+        // the container by then. The run and the reaper follow the user's Auto-Remove setting as captured here.
         var autoRemove = createParams.HostConfig?.AutoRemove ?? true;
-        if (useLogsStreaming && createParams.HostConfig is not null)
+        if (createParams.HostConfig is not null)
         {
             createParams.HostConfig.AutoRemove = false;
         }
@@ -372,7 +360,6 @@ internal sealed class ContainerRunner
         // Hoisted out of a using-declaration so it is disposed in the finally AFTER readTask drains; a using
         // here would dispose the stream while the read loop could still touch it on an early-throw path.
         MultiplexedStream? stream = null;
-        bool ranToCompletion = false;
 
         try
         {
@@ -563,7 +550,6 @@ internal sealed class ContainerRunner
                + (profile.OomKilled ? " (OOM-killed)" : "")
               : "";
             _console.SdkLog(command, $"[Docker SDK] Container {containerId.ShortId()} stopped — exit code {exitCode}, ran {containerStopwatch.Elapsed.TotalSeconds:F2}s{peakInfo}.", RankInfo);
-            ranToCompletion = true;
         }
         finally
         {
@@ -598,20 +584,8 @@ internal sealed class ContainerRunner
                 catch { /* Best-effort late capture; ignore. */ }
             }
 
-            ContainerReaper.Untrack(containerId);
-
-            // Defense in depth: if auto-remove was requested but the container never reached a
-            // clean auto-removing exit, force-remove it so it does not linger. This covers two
-            // paths: (1) start/attach/wait threw before completion; and (2) cancellation/timeout,
-            // where the wait and inspect OperationCanceledExceptions are caught rather than
-            // rethrown, so ranToCompletion is still set — without the wasCancelled clause the
-            // container would be untracked here yet never force-removed, leaking it if the
-            // fire-and-forget cancel-time stop also failed. Harmless 404 if Docker already reaped
-            // it. Containers the user explicitly opted to keep (auto-remove off) are left untouched,
-            // on the npipe logs-streaming path too: there auto-remove was forced off at the daemon
-            // (above) so the log stream could drain, so with Auto-Remove on that container is
-            // force-removed here regardless of outcome.
-            if (ShouldRemoveAtEnd(autoRemove, useLogsStreaming, ranToCompletion, Volatile.Read(ref wasCancelledFlag) != 0))
+            // With Auto-Remove on the container goes, however the run ended; with it off the user keeps the container.
+            if (autoRemove)
             {
                 try
                 {
@@ -623,6 +597,8 @@ internal sealed class ContainerRunner
                     // Already removed, or daemon unreachable — nothing more to do.
                 }
             }
+            // Tracked until here, so that an exit of the host before the removal still removes the container.
+            ContainerReaper.Untrack(containerId);
         }
 
         string finalOutput;
