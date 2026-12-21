@@ -44,6 +44,7 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 
 - Color-coded exit status (green = success, red = failure, yellow = cancelled)
 - Execution timing
+- The number of recorded runs, their average duration and, at the log levels `Info` and `Verbose`, the share of successful runs; `Errors Only` records none of these
 - One-click **Copy Docker Run** for reproducing issues outside the IDE
 
 ### Telemetry Management

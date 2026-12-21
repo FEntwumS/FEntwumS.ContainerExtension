@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An image without a tag is pulled as its `latest` tag alone, as `docker pull` does. Previously, the daemon was asked for the image without a tag and downloaded every tag of it.
 - The Toolchain Environment box of the Container Dashboard shows the image that runs use, and a selection that was saved in the settings is shown there as well. Previously, it could show another version than the one set.
 - The Execution History shows the runs of a log file larger than 32 KiB. Previously, it showed none of them.
+- The Execution History shows runs whose command is longer than 64 KiB, such as one with a long Yosys script. Previously, such a run was missing, and a trim of the log damaged its entry.
+- At the log level `Errors Only`, the default, the Execution History shows no share of successful runs, since that level records none of them. Previously, nine successful runs and a failed one showed as "1 runs | 0% success".
 - The log window of a container lists every line once. Previously, the lines from before the window was opened were listed twice as soon as a new one arrived.
 - **Copy Docker Run** on an entry of the Execution History copies the command of that run. Previously, of two runs at the same time, the one that started first could be entered with the command of the other.
 - A command that is refused before its run starts, such as one with `&&` in an argument, reports the reason as an error line. Previously, the run failed silently, since OneWare Studio does not show the returned text.

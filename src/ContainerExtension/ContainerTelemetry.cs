@@ -95,6 +95,12 @@ public static partial class ContainerTelemetry
     /// </summary>
     public static bool IsVerbose => CurrentLogLevelRank >= 3;
 
+    /// <summary>
+    /// Gets a value indicating whether the log level leaves successful runs out of the log, so that its share of
+    /// successful runs says nothing.
+    /// </summary>
+    internal static bool LeavesOutSuccessfulRuns => CurrentLogLevelRank == 1;
+
     private static System.Threading.Channels.Channel<TelemetryErrorEntry> ErrorChannel =
         System.Threading.Channels.Channel.CreateUnbounded<TelemetryErrorEntry>(new System.Threading.Channels.UnboundedChannelOptions
         {
@@ -651,7 +657,6 @@ public static partial class ContainerTelemetry
                                 {
                                     lineBytes.Reverse();
                                     var line = System.Text.Encoding.UTF8.GetString(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lineBytes));
-                                    if (line.Length > 65536) line = line[..65536];
                                     results.Add(line);
                                     lineBytes.Clear();
                                     linesFound++;
@@ -667,7 +672,6 @@ public static partial class ContainerTelemetry
                     {
                         lineBytes.Reverse();
                         var line = System.Text.Encoding.UTF8.GetString(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lineBytes));
-                        if (line.Length > 65536) line = line[..65536];
                         results.Add(line);
                     }
                 }
