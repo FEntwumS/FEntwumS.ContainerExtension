@@ -97,6 +97,31 @@ public sealed class DockerRunCommandTelemetryTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task RuntimePathRefusedForACommand_CostsTheRunItsCommandAlone()
+    {
+        // The setting accepts any file, but the path is refused in a command for a shell. A run does not use it, so the
+        // container is asked for all the same; the stand-in daemon then refuses to create it.
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        await strategy.ExecuteAsync(CommandOf("before"), TestContext.Current.CancellationToken);
+        Assert.NotNull(strategy.LastRawDockerRunCommand);
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DockerRuntimePathSetting, "/opt/it's here/docker");
+
+        var (_, output) = await strategy.ExecuteAsync(CommandOf("after"), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("runtime path", output, StringComparison.Ordinal);
+        Assert.Equal(2, daemon.Paths.Count(path => path.Contains("/containers/create", StringComparison.Ordinal)));
+        Assert.Null(ContainerTelemetry.GetRecentEntries(1)[0].DockerRunCommand);
+        // The command of the run before is not offered as that of the latest one.
+        Assert.Null(strategy.LastRawDockerRunCommand);
+    }
+
     private static ToolCommand CommandOf(string run) => new()
     {
         Executable = "echo",

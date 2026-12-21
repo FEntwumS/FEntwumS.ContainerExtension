@@ -1379,10 +1379,19 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             Services.Docker.DockerCommandBuilder.RecheckBinds(createParams,
                 mount ?? throw new InvalidOperationException("The run was built without a mount."));
 
-            reconstructedDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath());
-            rawDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath(), maskEnvValues: false);
+            try
+            {
+                var runtimePath = GetRuntimePath();
+                reconstructedDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, runtimePath);
+                rawDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, runtimePath, maskEnvValues: false);
+                _console.SdkLog(command, $"[Docker SDK] Equivalent CLI: {reconstructedDockerRun}", RankInfo);
+            }
+            catch (DockerExecutionException ex)
+            {
+                // The run itself goes through the daemon's API and does not use the runtime path.
+                _console.SdkLog(command, $"[Docker SDK] No equivalent CLI: {ex.Message}", RankInfo);
+            }
             LastRawDockerRunCommand = rawDockerRun;
-            _console.SdkLog(command, $"[Docker SDK] Equivalent CLI: {reconstructedDockerRun}", RankInfo);
 
             _console.SdkLog(command, $"[Docker SDK] Creating and starting container...", RankInfo);
             var result = await runner.RunContainerAsync(createParams, command, ct, verdict).ConfigureAwait(false);
