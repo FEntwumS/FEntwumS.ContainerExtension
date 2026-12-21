@@ -6,7 +6,7 @@ namespace ContainerExtension.UnitTests;
 
 /// <summary>
 /// Most tools write only into folders that exist, so a run creates the missing folder of every path its arguments name,
-/// and takes back what is still empty when it has ended. The runs go to a stand-in daemon. They use the shared
+/// and takes back what is still empty when it has ended. The runs go to a stand-in daemon, but for one. They use the shared
 /// telemetry log, so they run in the telemetry collection.
 /// </summary>
 [Collection("TelemetryTests")]
@@ -89,6 +89,26 @@ public sealed class OutputFolderTests : IDisposable
         var left = await RunAsync(tool, arguments, () => { });
 
         Assert.Equal(["wave"], left);
+    }
+
+    // The same with a real tool, whose files reach the folder through the mount of the container.
+    [FactIfNoCI]
+    public async Task FoldersOfARealRun_StayWhereItWroteAndGoWhereItDidNot()
+    {
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        var command = new ToolCommand
+        {
+            Executable = "yosys",
+            ToolName = "yosys",
+            WorkingDirectory = _workingDir,
+            CommandArguments = [new E2ETestCommandArgument("-p"), new E2ETestCommandArgument("log top/u1/reg_q; write_json out/net; tee -a logs/deep/stat stat")]
+        };
+
+        var (success, output) = await strategy.ExecuteAsync(command, TestContext.Current.CancellationToken);
+
+        Assert.True(success, output);
+        Assert.Equal(["logs/deep/stat", "out/net"], Entries());
     }
 
     [Fact]
