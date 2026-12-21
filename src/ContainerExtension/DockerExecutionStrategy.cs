@@ -907,13 +907,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return await ImageManager.PruneDanglingImagesAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<string> GetContainerLogsAsync(string containerId, int tailLines = 50, CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ContainerManager.GetContainerLogsAsync(containerId, tailLines, ct).ConfigureAwait(false);
-    }
-
     public static (int imageCount, long totalSizeBytes, long reclaimableBytes) ComputeDiskUsage(IList<ImagesListResponse> images)
       => DockerImageManager.ComputeDiskUsage(images);
 
