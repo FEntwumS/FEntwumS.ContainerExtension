@@ -294,8 +294,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { /* Image not found locally, proceed to pull */ }
 
-        // A build-only image is on no registry, so there is nothing to pull (see ContainerRunner.ShouldPull).
-        if (ContainerExtensionModule.IsBuildOnlyImage(image))
+        // Pulls only what a run would pull: nothing under the policy never, and no build-only image.
+        var pullPolicy = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
+        if (!ContainerRunner.ShouldPull(image, pullPolicy, imageExistsLocally: false))
         {
             return;
         }

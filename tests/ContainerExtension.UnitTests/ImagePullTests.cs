@@ -73,6 +73,25 @@ public sealed class ImagePullTests : IDisposable
         Assert.EndsWith("fromImage=verilator/verilator:latest", Uri.UnescapeDataString(PullOf(daemon)), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("never", 0)]
+    [InlineData("if-not-present", 1)]
+    [InlineData("always", 1)]
+    public async Task PrePullImageAsync_FollowsThePullPolicy(string pullPolicy, int pulls)
+    {
+        // The stand-in daemon has no image, so every policy but never has a reason to pull.
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        using var provider = ProviderFor(port, pullPolicy);
+        using var strategy = new DockerExecutionStrategy(provider);
+
+        var failure = await Record.ExceptionAsync(() => strategy.PrePullImageAsync("hdlc/ghdl:yosys", TestContext.Current.CancellationToken));
+
+        Assert.Equal(pulls, daemon.Paths.Count(path => path.Contains("/images/create", StringComparison.Ordinal)));
+        // The stand-in daemon refuses a pull, so only a start that pulls nothing ends without a failure.
+        Assert.Equal(pulls == 0, failure is null);
+    }
+
     private static string PullOf(DockerDaemonDouble daemon) =>
         Assert.Single(daemon.Paths, path => path.Contains("/images/create", StringComparison.Ordinal));
 
