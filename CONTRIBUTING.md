@@ -33,11 +33,11 @@ Contributions are welcome. This document describes how to build, test, and submi
 ## Dependabot security updates
 
 Dependabot opens its version updates against `dev`, as `.github/dependabot.yml` sets. Its security updates
-always target the default branch `main`, so they are never merged; their change is made again on a
-branch that targets `dev`. Because `dependabot.yml` sets `target-branch`, its `ignore` entries do not apply to
-security updates either. A security update of a package the OneWare host provides (`OneWare.Essentials`,
-`Avalonia`, `Avalonia.Themes.Fluent`, `System.IO.Pipelines`, `Microsoft.Extensions.DependencyInjection`)
-is checked against the version the targeted host bundles before it is made.
+always target the default branch of the repository, which is `dev` as well, so both are merged the same
+way. Because `dependabot.yml` sets `target-branch`, its `ignore` entries do not apply to security updates:
+one of a package the OneWare host provides (`OneWare.Essentials`, `Avalonia`, `Avalonia.Themes.Fluent`,
+`System.IO.Pipelines`, `Microsoft.Extensions.DependencyInjection`) is checked against the version the
+targeted host bundles before it is merged.
 
 ## Prerequisites
 
