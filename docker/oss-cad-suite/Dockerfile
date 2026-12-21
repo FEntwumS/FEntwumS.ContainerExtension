@@ -13,13 +13,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
 # of the extension.
-ARG RELEASE_TAG=2026-12-18
-ARG RELEASE_DATE=20261218
+ARG RELEASE_TAG=2026-12-21
+ARG RELEASE_DATE=20261221
 ARG ARCH=linux-x64
 # SHA-256 of the release asset for the pinned tag/date/arch, as GitHub reports it in the asset's
 # digest (GET /repos/YosysHQ/oss-cad-suite-build/releases/tags/<tag>). The build fails closed on a
 # mismatch.
-ARG OSS_CAD_SUITE_SHA256=98f98909c2e6b21562424c59a1364c5ced2a3d97eaf6da258dd6d119dd100027
+ARG OSS_CAD_SUITE_SHA256=1b4061d7cb9ee4ead1d36df36a153a7f4dbbd34a7ae9bc460a7009bb51c0bdb2
 
 # Download and verify integrity before extraction
 RUN wget --progress=dot:giga --retry-connrefused --read-timeout=60 --timeout=30 -O /tmp/oss-cad-suite.tgz \
