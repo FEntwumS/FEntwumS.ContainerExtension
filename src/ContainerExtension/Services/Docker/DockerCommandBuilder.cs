@@ -69,6 +69,12 @@ internal static class DockerCommandBuilder
     // The packers and unpackers of every family (icepack, ecpunpack, gowin_pack, gmpack), since "unpack" ends in it too.
     private const string WritingToolSuffix = "pack";
 
+    // Options whose value is an output even when its name has no extension: an output file, a log or a work directory.
+    private static readonly HashSet<string> OutputOptions = new(StringComparer.Ordinal)
+    {
+        "-o", "--output", "-w", "--write", "-l", "-L", "--log", "-d", "-Mdir", "--Mdir", "--workdir",
+    };
+
     /// <summary>
     /// The file name of a tool's executable, lowercased and without <c>.exe</c>. Splits at both separators, since a
     /// Windows path keeps its backslashes on every system.
@@ -223,6 +229,7 @@ internal static class DockerCommandBuilder
         // The output folders the arguments name are collected here and created only once every check has passed, so
         // a run that is rejected leaves nothing behind.
         var outputFolders = new List<string>();
+        var previousSegment = "";
         if (command.Arguments != null && command.Arguments.Count > 0)
         {
             foreach (var arg in command.Arguments)
@@ -279,12 +286,18 @@ internal static class DockerCommandBuilder
                     foreach (var rawSeg in segments)
                     {
                         var segment = rawSeg.Trim('"', '\'', '\r', '\n', ' ');
-                        if (string.IsNullOrEmpty(segment) || segment.StartsWith('-'))
+                        var isOutputOptionValue = OutputOptions.Contains(previousSegment);
+                        previousSegment = segment;
+                        // An option, a plusarg such as +incdir+rtl/inc or a URL is no path.
+                        if (string.IsNullOrEmpty(segment) || segment[0] is '-' or '+' || segment.Contains("://", StringComparison.Ordinal))
                         {
                             continue;
                         }
 
-                        if (segment.Contains('/') || segment.Contains('\\'))
+                        // A slash also stands in what is no path, such as the design object top/u1/reg_q in a Yosys
+                        // script. A name without an extension counts as an output only after an option that names one.
+                        if ((segment.Contains('/') || segment.Contains('\\')) &&
+                            (isOutputOptionValue || segment[^1] is '/' or '\\' || Path.HasExtension(segment)))
                         {
                             var potentialPath = segment;
                             var dir = (potentialPath.EndsWith('/') || potentialPath.EndsWith('\\'))
