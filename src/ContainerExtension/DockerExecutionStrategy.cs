@@ -301,7 +301,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
 
         var platform = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
-        var pullParams = new ImagesCreateParameters { FromImage = image };
+        var pullParams = new ImagesCreateParameters { FromImage = ContainerRunner.PullReference(image) };
         if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
             pullParams.Platform = platform;
 

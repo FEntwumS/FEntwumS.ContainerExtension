@@ -44,6 +44,18 @@ internal sealed class ContainerRunner
         };
 
     /// <summary>
+    /// The reference to ask the daemon for when it pulls <paramref name="image"/>. A pull that names neither a tag nor
+    /// a digest downloads every tag of the repository, while a run of such a name takes <c>latest</c>; so the pull
+    /// names <c>latest</c> as well.
+    /// </summary>
+    internal static string PullReference(string image)
+    {
+        var hasTagOrDigest = image.Contains('@', StringComparison.Ordinal)
+            || image.IndexOf(':', image.LastIndexOf('/') + 1) >= 0;
+        return hasTagOrDigest ? image : image + ":latest";
+    }
+
+    /// <summary>
     /// Whether a run removes its container itself at the end. Only with Auto-Remove on: the daemon then removes a
     /// container that ran to completion, except on the named pipe, where Auto-Remove is off at the daemon so that
     /// the log stream, opened after the start, can drain; a run that stopped short or was cancelled is removed
@@ -88,7 +100,7 @@ internal sealed class ContainerRunner
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
 
-            var pullParams = new ImagesCreateParameters { FromImage = image };
+            var pullParams = new ImagesCreateParameters { FromImage = PullReference(image) };
             if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
             {
                 pullParams.Platform = platform;
