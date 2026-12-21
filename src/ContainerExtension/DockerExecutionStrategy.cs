@@ -990,7 +990,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         };
     }
 
-    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess)
+    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
         double? remoteCpuCores = sysInfo?.NCPU;
@@ -1005,7 +1005,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           remoteCpuCores,
           isRootless,
           workspaceAccess,
-          mount);
+          mount,
+          outputFolders);
     }
 
     /// <summary>
@@ -1201,6 +1202,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
         string? errorMessage = null;
 
+        // Disposed after the finally below, so once the container is gone.
+        using var outputFolders = new OutputFolders();
+
         try
         {
             bool isDockerOffline = false;
@@ -1343,7 +1347,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             // Building the parameters also runs the bind check, before any output folder is created.
-            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess);
+            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);
