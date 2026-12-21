@@ -12,4 +12,4 @@ is not published to a registry.
 
 The release tag is single-sourced in the `Dockerfile` `ARG`s, which `build_oss_cad_suite.sh` reads; the CI
 workflow (`.github/workflows/docker-build.yml`) builds and scans the same tag for every push and pull
-request into `main` or `dev` that changes `docker/` or the workflow, and weekly on a schedule.
+request into `dev` that changes `docker/` or the workflow, and weekly on a schedule.
