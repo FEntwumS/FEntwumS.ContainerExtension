@@ -59,6 +59,8 @@ public partial class DockerDiagnosticsView : UserControl
     private readonly StackPanel _imagesContent;
     private readonly StackPanel _telemetryContent;
     private readonly StackPanel _toolchainContent;
+    // The image the Toolchain Environment section was last built for or switched to; null before the first time.
+    private string? _toolchainImage;
     private readonly TextBlock _headerTitle;
     private string _pluginVersion;
     private readonly StackPanel _quickActionsRow;
@@ -1218,8 +1220,8 @@ public partial class DockerDiagnosticsView : UserControl
     /// <summary>Populates the Toolchain Environment section by checking the remote registry for default image updates.</summary>
     private async Task PopulateToolchainEnvironmentAsync()
     {
-        var settings = _strategy.GetActiveSettingsSummary();
-        var currentImage = settings.GetValueOrDefault("Image", ContainerExtensionModule.FallbackImage);
+        var currentImage = _strategy.GetDefaultImage();
+        _toolchainImage = currentImage;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -1259,7 +1261,8 @@ public partial class DockerDiagnosticsView : UserControl
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (!_hasAttached || _toolchainContent == null)
+            // A newer image took over while the tags of this one were fetched.
+            if (!_hasAttached || _toolchainContent == null || !string.Equals(_toolchainImage, currentImage, StringComparison.Ordinal))
             {
                 return;
             }
@@ -1283,46 +1286,25 @@ public partial class DockerDiagnosticsView : UserControl
 
             if (tags.Count > 0)
             {
-                var comboBox = new ComboBox
-                {
-                    Width = 250,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 12,
-                    Margin = new Thickness(0, 4, 8, 4)
-                };
-                AutomationProperties.SetName(comboBox, "Active toolchain image and tag");
-                var lastColonIdx = currentImage.LastIndexOf(':');
-                var lastSlashIdx = currentImage.LastIndexOf('/');
-                string baseImage;
-                if (lastColonIdx > lastSlashIdx)
-                {
-                    baseImage = currentImage.Substring(0, lastColonIdx);
-                }
-                else
-                {
-                    baseImage = currentImage;
-                }
-                var items = tags.Select(t => $"{baseImage}:{t}").ToList();
-                comboBox.ItemsSource = items;
-                comboBox.SelectedItem = items.FirstOrDefault(i => i.Equals(currentImage, StringComparison.OrdinalIgnoreCase)) ?? items.FirstOrDefault();
-
                 // Only allow switching to tags for the current image
-                comboBox.SelectionChanged += (s, e) =>
+                var comboBox = ToolchainImageBox.Create(currentImage, tags, newImage =>
                 {
-                    if (comboBox.SelectedItem is string newImage && !string.Equals(newImage, currentImage, StringComparison.Ordinal))
+                    try
                     {
-                        try
-                        {
-                            _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, newImage);
-                            ShowTemporaryStatus($"Active toolchain image set to '{newImage}'.");
-                            _ = RefreshAllSafeAsync(); // refresh configuration display
-                        }
-                        catch (Exception ex)
-                        {
-                            ShowTemporaryError("Failed to change active image", ex);
-                        }
+                        _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, newImage);
+                        _toolchainImage = newImage;
+                        ShowTemporaryStatus($"Active toolchain image set to '{newImage}'.");
+                        _ = RefreshAllSafeAsync(); // refresh configuration display
                     }
-                };
+                    catch (Exception ex)
+                    {
+                        ShowTemporaryError("Failed to change active image", ex);
+                    }
+                });
+                comboBox.Width = 250;
+                comboBox.VerticalAlignment = VerticalAlignment.Center;
+                comboBox.FontSize = 12;
+                comboBox.Margin = new Thickness(0, 4, 8, 4);
 
                 row.Children.Add(comboBox);
             }
@@ -1585,6 +1567,12 @@ public partial class DockerDiagnosticsView : UserControl
     private void PopulateConfig(Dictionary<string, string> settings)
     {
         _configContent.Children.Clear();
+
+        // An image changed in the settings, not in the box itself, has to reach the Toolchain Environment section too.
+        if (_toolchainImage != null && !string.Equals(_toolchainImage, _strategy.GetDefaultImage(), StringComparison.Ordinal))
+        {
+            _ = PopulateToolchainEnvironmentAsync();
+        }
 
         // Extension Metadata Card
         var telemetryPath = ContainerTelemetry.TelemetryFilePath;
