@@ -266,7 +266,7 @@ internal static class DockerCommandBuilder
                         {
                             inSingleQuotes = !inSingleQuotes;
                         }
-                        else if ((c == '=' || c == ' ') && !inDoubleQuotes && !inSingleQuotes)
+                        else if ((c == ' ' || (c == '=' && !Path.IsPathRooted(argSpan[start..idx]))) && !inDoubleQuotes && !inSingleQuotes)
                         {
                             if (idx > start)
                             {
@@ -1747,7 +1747,8 @@ internal static class DockerCommandBuilder
         string? mapped;
         try
         {
-            var eqIdx = path.IndexOf('=');
+            // In a rooted path, an "=" belongs to the name of a file or a folder.
+            var eqIdx = Path.IsPathRooted(path) ? -1 : path.IndexOf('=');
             if (eqIdx > 0)
             {
                 var optionPrefix = path[..(eqIdx + 1)];
@@ -2048,7 +2049,8 @@ internal static class DockerCommandBuilder
             {
                 inSingleQuotes = !inSingleQuotes;
             }
-            else if ((c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '=' || c == ';' || c == ',') && !inDoubleQuotes && !inSingleQuotes)
+            else if ((c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ';' || c == ',' || (c == '=' && !Path.IsPathRooted(span[start..idx])))
+                && !inDoubleQuotes && !inSingleQuotes)
             {
                 if (idx > start)
                 {
@@ -2111,6 +2113,10 @@ internal static class DockerCommandBuilder
         {
             return false;
         }
+        if (Path.IsPathRooted(arg) || arg.StartsWith("~/", StringComparison.Ordinal) || arg.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
 
         var eqIdx = arg.IndexOf('=');
         if (eqIdx > 0)
@@ -2148,11 +2154,6 @@ internal static class DockerCommandBuilder
                 pathPart = s;
                 return true;
             }
-        }
-
-        if (Path.IsPathRooted(arg) || arg.StartsWith("~/", StringComparison.Ordinal) || arg.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            return true;
         }
 
         return false;
