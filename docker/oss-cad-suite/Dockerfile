@@ -87,10 +87,6 @@ RUN (userdel -r ubuntu || true) \
     && useradd -u 1000 -g oneware -m -s /bin/bash oneware \
     && chown -R oneware:oneware /workspace
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD yosys -V || exit 1
-
 ENV TINI_SUBREAPER=1
 
 # Entrypoint
