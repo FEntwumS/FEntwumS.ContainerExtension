@@ -63,7 +63,8 @@ public partial class DockerDiagnosticsView : UserControl
     private string? _toolchainImage;
     private readonly TextBlock _headerTitle;
     private string _pluginVersion;
-    private readonly StackPanel _quickActionsRow;
+    // The quick actions that need the daemon; those of the settings and of the clipboard are not among them.
+    private readonly StackPanel _daemonActions = new() { Spacing = 8 };
     private readonly ISettingsService _settingsService;
     private readonly TextBox _searchBox;
     private readonly IServiceProvider _serviceProvider;
@@ -301,9 +302,8 @@ public partial class DockerDiagnosticsView : UserControl
         header.Children.Add(statusBar);
 
         // Quick Actions (inline below header)
-        _quickActionsRow = BuildQuickActionsRow();
-        _quickActionsRow.Opacity = 0.5;  // dimmed until daemon is confirmed reachable
-        _quickActionsRow.IsEnabled = false;
+        var quickActionsRow = BuildQuickActionsRow();
+        SetDaemonActionsEnabled(false);  // dimmed until daemon is confirmed reachable
 
         // KPI Row
         var kpiGrid = new Grid
@@ -441,7 +441,7 @@ public partial class DockerDiagnosticsView : UserControl
                 header,
                 _statusBanner,
                 _searchBox,
-                _quickActionsRow,
+                quickActionsRow,
                 kpiGrid,
                 sectionsPanel
             }
@@ -1173,8 +1173,7 @@ public partial class DockerDiagnosticsView : UserControl
         }
 
         PopulateConfig(settings);
-        _quickActionsRow.IsEnabled = true;
-        _quickActionsRow.Opacity = 1.0;
+        SetDaemonActionsEnabled(true);
         _ = PopulateTelemetryAsync();
         UpdateHeaderBadge(containers.Count);
         UpdateLastRefreshedTimestamp();
@@ -1189,8 +1188,7 @@ public partial class DockerDiagnosticsView : UserControl
         }
         _headerTitle.Text = $"{ContainerExtensionModule.DashboardTitle} — Offline / API Error";
         ToolTip.SetTip(_headerTitle, ex.Message);
-        _quickActionsRow.IsEnabled = false;
-        _quickActionsRow.Opacity = 0.5;
+        SetDaemonActionsEnabled(false);
         PopulateStatus(false, null);
 
         // KPI metrics (offline state)
@@ -1895,6 +1893,7 @@ public partial class DockerDiagnosticsView : UserControl
 
         var settingsCard = CreateCard("Quick Settings", settingsRow, defaultExpanded: false);
         actionsPanel.Children.Add(settingsCard);
+        actionsPanel.Children.Add(_daemonActions);
 
         // Group 2: Image Operations
         var imageRow = new WrapPanel
@@ -2092,7 +2091,7 @@ public partial class DockerDiagnosticsView : UserControl
         }, "Remove ALL unused images (not just dangling). This frees disk space but deleted images must be re-pulled."));
 
         var imageCard = CreateCard("Image Operations", imageRow, defaultExpanded: false);
-        actionsPanel.Children.Add(imageCard);
+        _daemonActions.Children.Add(imageCard);
 
         // Group 3: Engine Diagnostics & Cleanup
         var engineRow = new WrapPanel
@@ -2151,9 +2150,15 @@ public partial class DockerDiagnosticsView : UserControl
         }, "Remove ALL stopped containers, dangling images, and unused networks. This cannot be undone."));
 
         var engineCard = CreateCard("Engine & Cleanup", engineRow, defaultExpanded: false);
-        actionsPanel.Children.Add(engineCard);
+        _daemonActions.Children.Add(engineCard);
 
         return actionsPanel;
+    }
+
+    private void SetDaemonActionsEnabled(bool enabled)
+    {
+        _daemonActions.IsEnabled = enabled;
+        _daemonActions.Opacity = enabled ? 1.0 : 0.5;
     }
 
     /// <summary>Updates the header title to include the container count badge.</summary>
