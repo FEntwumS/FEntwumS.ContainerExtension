@@ -9,7 +9,11 @@ Contributions are welcome. This document describes how to build, test, and submi
 
 ## Release flow
 
-1. Branch `release/x.y.z` from `dev` and add one commit, `chore(release): x.y.z`. It sets the version in
+1. Move the pin of the toolchain image to the newest OSS CAD Suite release, in a commit of its own that
+   reaches `dev` before the release commit or with it: `RELEASE_TAG`, `RELEASE_DATE` and
+   `OSS_CAD_SUITE_SHA256` in `docker/oss-cad-suite/Dockerfile`, with the SHA-256 that GitHub reports as
+   the digest of the `linux-x64` asset. Build the image and run its tools before the commit.
+2. Branch `release/x.y.z` from `dev` and add one commit, `chore(release): x.y.z`. It sets the version in
    `src/ContainerExtension/ContainerExtension.csproj`, `oneware-extension.json` and `CITATION.cff`, sets
    the release date in `CITATION.cff`, adds a new entry to the version list of `oneware-extension.json`
    that names the minimum OneWare Studio version, and adds the `CHANGELOG.md` section. The version list
@@ -17,13 +21,13 @@ Contributions are welcome. This document describes how to build, test, and submi
    `Directory.Packages.props` is checked at every release: it stays unless the release needs a newer
    API, and the new entry's `minStudioVersion` follows it (`1.0.45.0` today). Merge the commit into
    `dev` by pull request.
-2. Open a pull request from `dev` to `main` titled `Release x.y.z` and merge it with a merge commit.
-3. Publish a GitHub release tagged `x.y.z` on the merge commit on `main`, once its checks have passed,
+3. Open a pull request from `dev` to `main` titled `Release x.y.z` and merge it with a merge commit.
+4. Publish a GitHub release tagged `x.y.z` on the merge commit on `main`, once its checks have passed,
    with release notes for users written from the release's `CHANGELOG.md` section. Publishing runs
    `.github/workflows/publish.yml`, which builds the release archive and its SBOM, attests the archive's
    build provenance, attaches the archive, `compatibility.txt` and the SBOM to the release, and leaves
    the release notes unchanged.
-4. Leave `dev` where it is. The merge commit on `main` has the same content as `dev`, so `dev` is one
+5. Leave `dev` where it is. The merge commit on `main` has the same content as `dev`, so `dev` is one
    commit behind `main` and lacks nothing; changes reach `dev` only by pull request.
 
 ## Dependabot security updates
