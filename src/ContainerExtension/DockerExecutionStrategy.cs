@@ -1175,6 +1175,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         string image = ContainerExtensionModule.FallbackImage;
         string? imageDigest = null;
         string? reconstructedDockerRun = null;
+        // This run's own exact command for its history entry; LastRawDockerRunCommand may be another run's by then.
+        string? rawDockerRun = null;
         long exitCode = -1;
         bool nativeFallbackUsed = false;
         bool wasCancelled = false;
@@ -1370,7 +1372,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 mount ?? throw new InvalidOperationException("The run was built without a mount."));
 
             reconstructedDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath());
-            LastRawDockerRunCommand = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath(), maskEnvValues: false);
+            rawDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath(), maskEnvValues: false);
+            LastRawDockerRunCommand = rawDockerRun;
             _console.SdkLog(command, $"[Docker SDK] Equivalent CLI: {reconstructedDockerRun}", RankInfo);
 
             _console.SdkLog(command, $"[Docker SDK] Creating and starting container...", RankInfo);
@@ -1460,7 +1463,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                           imageDigest: imageDigest,
                           wasCancelled: wasCancelled,
                           dockerRunCommand: reconstructedDockerRun,
-                          rawDockerRunCommand: LastRawDockerRunCommand,
+                          rawDockerRunCommand: rawDockerRun,
                           peakMemoryBytes: resourceProfile?.PeakMemoryBytes,
                           maxCpuPercent: resourceProfile?.MaxCpuPercent,
                           oomKilled: resourceProfile?.OomKilled ?? false,
@@ -1483,7 +1486,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                         ImageDigest = imageDigest,
                         WasCancelled = wasCancelled,
                         RunCommand = reconstructedDockerRun,
-                        RawRunCommand = LastRawDockerRunCommand,
+                        RawRunCommand = rawDockerRun,
                         PeakMemory = resourceProfile?.PeakMemoryBytes,
                         MaxCpu = resourceProfile?.MaxCpuPercent,
                         OomKilled = resourceProfile?.OomKilled ?? false,

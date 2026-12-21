@@ -1,5 +1,6 @@
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
+using OneWare.Essentials.ToolEngine;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;
@@ -62,4 +63,46 @@ public sealed class DockerRunCommandTelemetryTests : IDisposable
         Assert.Equal(exact, ContainerTelemetry.TryGetRawCommand(entry.DockerRunCommand));
         ContainerTelemetry.ClearEntries();
     }
+
+    [Fact]
+    public async Task RunsAtTheSameTime_EachLeadBackToTheirOwnCommand()
+    {
+        // The stand-in daemon refuses to create a container, but only once both runs have asked for one: both have
+        // put their command together by then, and neither has written its history entry.
+        var port = DockerDaemonDouble.FreePort();
+        using var bothAsked = new CountdownEvent(2);
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.OnContainerCreate = _ =>
+        {
+            bothAsked.Signal();
+            bothAsked.Wait(TimeSpan.FromSeconds(10));
+        };
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+
+        await Task.WhenAll(
+            strategy.ExecuteAsync(CommandOf("first"), TestContext.Current.CancellationToken),
+            strategy.ExecuteAsync(CommandOf("second"), TestContext.Current.CancellationToken));
+
+        Assert.True(bothAsked.IsSet);
+        var entries = ContainerTelemetry.GetRecentEntries(10);
+        Assert.Equal(2, entries.Count);
+        foreach (var entry in entries)
+        {
+            var run = entry.DockerRunCommand!.Contains("first", StringComparison.Ordinal) ? "first" : "second";
+            Assert.Contains($"WHO=value-of-{run}", ContainerTelemetry.TryGetRawCommand(entry.DockerRunCommand), StringComparison.Ordinal);
+        }
+    }
+
+    private static ToolCommand CommandOf(string run) => new()
+    {
+        Executable = "echo",
+        ToolName = "echo",
+        WorkingDirectory = Path.GetTempPath(),
+        EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal) { ["WHO"] = $"value-of-{run}" },
+        CommandArguments = new List<ICommandArgument> { new E2ETestCommandArgument(run) }
+    };
 }

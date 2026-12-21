@@ -10,7 +10,8 @@ namespace ContainerExtension.UnitTests;
 /// without a daemon. It answers <c>GET /version</c> with the API version it was given, or without one,
 /// <c>GET /_ping</c> with <c>OK</c> and any other request with 404, closes each connection after its answer and
 /// records the path of every request. With <see cref="OnImageInspect"/> set, it also answers the inspection of an
-/// image, as if the image were present, after running that action.
+/// image, as if the image were present, after running that action. <see cref="OnContainerCreate"/> lets a test hold
+/// the creation of a container back.
 /// </summary>
 internal sealed class DockerDaemonDouble : IDisposable
 {
@@ -38,6 +39,11 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// that request gets 404 like any other.
     /// </summary>
     public Action? OnImageInspect { get; set; }
+
+    /// <summary>
+    /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404.
+    /// </summary>
+    public Action<string>? OnContainerCreate { get; set; }
 
     /// <summary>
     /// Starts a stand-in daemon on <paramref name="port"/> that reports <paramref name="apiVersion"/>, with
@@ -73,7 +79,8 @@ internal sealed class DockerDaemonDouble : IDisposable
             {
                 return;
             }
-            _ = AnswerAsync(connection);
+            // On the pool, so that an answer a test holds back does not keep the next connection waiting.
+            _ = Task.Run(() => AnswerAsync(connection), CancellationToken.None);
         }
     }
 
@@ -84,7 +91,7 @@ internal sealed class DockerDaemonDouble : IDisposable
             try
             {
                 var stream = connection.GetStream();
-                var request = await ReadHeadAsync(stream);
+                var (request, requestBody) = await ReadRequestAsync(stream);
                 var parts = request.Split(' ', 3);
                 var path = parts.Length > 1 ? parts[1] : string.Empty;
                 _paths.Enqueue(path);
@@ -95,6 +102,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 if (isImageInspect)
                 {
                     onImageInspect?.Invoke();
+                }
+                if (path.Contains("/containers/create", StringComparison.Ordinal))
+                {
+                    OnContainerCreate?.Invoke(requestBody);
                 }
                 var (status, body) = isImageInspect
                     ? ("200 OK", "{\"Id\":\"sha256:0\"}")
@@ -117,8 +128,9 @@ internal sealed class DockerDaemonDouble : IDisposable
         }
     }
 
-    // Reads the request line and headers up to the blank line; the requests a client sends here carry no body.
-    private async Task<string> ReadHeadAsync(NetworkStream stream)
+    // Reads the request line and the body of a request. The body, if any, is either as long as Content-Length says or
+    // sent in chunks, whose size lines stay in the result.
+    private async Task<(string RequestLine, string Body)> ReadRequestAsync(NetworkStream stream)
     {
         var received = new List<byte>();
         var buffer = new byte[1024];
@@ -132,13 +144,23 @@ internal sealed class DockerDaemonDouble : IDisposable
             received.AddRange(buffer.AsSpan(0, read).ToArray());
             // Docker.DotNet ends its header lines with a bare line feed, so the head ends at the first empty line
             // whichever way its lines end.
-            var text = Encoding.ASCII.GetString(received.ToArray()).Replace("\r", "", StringComparison.Ordinal);
-            if (text.Contains("\n\n", StringComparison.Ordinal))
+            var text = Encoding.Latin1.GetString(received.ToArray()).Replace("\r", "", StringComparison.Ordinal);
+            var headEnd = text.IndexOf("\n\n", StringComparison.Ordinal);
+            if (headEnd < 0)
             {
-                return text[..text.IndexOf('\n', StringComparison.Ordinal)];
+                continue;
+            }
+            var head = text[..headEnd];
+            var body = text[(headEnd + 2)..];
+            var length = head.Split('\n').Where(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                .Select(line => int.Parse(line["Content-Length:".Length..], System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault();
+            var chunked = head.Contains("Transfer-Encoding: chunked", StringComparison.OrdinalIgnoreCase);
+            if (chunked ? body.EndsWith("0\n\n", StringComparison.Ordinal) : body.Length >= length)
+            {
+                return (head.Split('\n')[0], body);
             }
         }
-        return string.Empty;
+        return (string.Empty, string.Empty);
     }
 
     public void Dispose()
