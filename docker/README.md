@@ -2,7 +2,8 @@
 
 Build inputs for the hardened toolchain image the plugin uses by default when a tool is routed to the Docker
 strategy (`fentwums/oss-cad-suite`). The image is build-only — produce it locally via *Build Local Image*; it
-is not published to a registry.
+is not published to a registry. A build downloads about 690 MB of OSS CAD Suite and some Ubuntu packages; the image takes about
+3.5 GB on disk, and the build cache of the engine comes on top.
 
 | Path | Description |
 | --- | --- |
