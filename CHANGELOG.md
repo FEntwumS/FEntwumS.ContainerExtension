@@ -6,9 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An image without a tag is pulled as its `latest` tag alone, as `docker pull` does. Previously, the daemon was asked for the image without a tag and downloaded every tag of it.
+- The Toolchain Environment box of the Container Dashboard shows the image that runs use, and a selection that was saved in the settings is shown there as well. Previously, it could show another version than the one set.
+- The Execution History shows the runs of a log file larger than 32 KiB. Previously, it showed none of them.
+- The log window of a container lists every line once. Previously, the lines from before the window was opened were listed twice as soon as a new one arrived.
+- **Copy Docker Run** on an entry of the Execution History copies the command of that run. Previously, of two runs at the same time, the one that started first could be entered with the command of the other.
+- A command that is refused before its run starts, such as one with `&&` in an argument, reports the reason as an error line. Previously, the run failed silently, since OneWare Studio does not show the returned text.
+- With the pull policy `never`, nothing is pulled when OneWare Studio starts. Previously, a missing default image from a registry was pulled at the start under every policy.
+- `ghdl --synth` and `ghdl -c` receive the source files they are given, as in `ghdl --synth a.vhd b.vhd -e top`. Previously, the files were rewritten to the names of units, and `--synth` failed because it found no such files.
+- A run no longer depends on the Container Runtime Path, which only the copied commands and the dashboard's terminal commands use. Previously, a path with a character that these commands refuse, such as an apostrophe, was accepted in the settings and then made every run fail. Such a run now has no command in the Execution History.
+- A run creates no folder for an argument with a slash that is no path, such as the object `top/u1/reg_q` in a Yosys script, a plusarg or a URL. A name without an extension counts as an output only after an option that names one, such as `-o`, `--Mdir` or `--workdir`.
+- A tool that ends before the run has asked for its exit code no longer fails with "No such container", which happened over a slow connection to the daemon. The run now removes its container itself on every connection, as it did on the Windows named pipe, instead of leaving that to the daemon. After a crash of OneWare Studio, a container that ends later stays until the next start, which removes it.
+- The Container Dashboard lists the tags of an image from a registry with a port, such as `localhost:5000/tool`. Previously, such a registry was never asked.
+
 ### Removed
 
+- Code that the extension did not use: the methods `GetDiskUsageSummaryAsync`, `InspectContainerAsync` and `GetContainerLogsAsync`, a lock that was only taken for reading, the parameter `isDebug` of `ContainerTelemetry.LogExecution`, and two fields of the registry token.
 - The `oss-cad-suite-build` submodule in `docker/oss-cad-suite` and its entry in `.gitmodules` are removed. No build read from it: the toolchain image is built from the OSS CAD Suite release tarball that the Dockerfile downloads and checks against its SHA-256, so a clone no longer needs `--recurse-submodules`.
+
+### Tests
+
+- New tests cover the fixes above except the one of the log window, which needs a window and was checked with Avalonia's headless platform. The stand-in daemon of the tests reads the body of a request and can create, run and remove containers.
 
 ## [1.2.8] - 2026-12-19
 
