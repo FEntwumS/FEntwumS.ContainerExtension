@@ -81,7 +81,7 @@ graph TD
 | `Services/GitHubReleaseClient` | GitHub release lookups for the toolchain image |
 | `Services/CappedHttpResponse` | Size-capped reading of the registry and GitHub answers |
 | `Validations/*` | The setting validators: container name prefix, daemon socket, image reference, memory and CPU limits |
-| `Views/DockerDiagnosticsView` | Docker Desktop-style live dashboard, split by section into partial classes; `ActiveConfigLayout`, `DashboardFingerprint` and `UIBuilderHelpers` support it |
+| `Views/DockerDiagnosticsView` | Docker Desktop-style live dashboard, split by section into partial classes; `ActiveConfigLayout`, `ByteSize`, `DashboardFingerprint`, `ToolchainImageBox` and `UIBuilderHelpers` support it |
 | `ViewModels/DockerDiagnosticsViewModel` | `ExtendedTool` docking adapter for the dashboard |
 
 ## Image Resolution Hierarchy

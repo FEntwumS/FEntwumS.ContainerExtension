@@ -39,8 +39,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     private Uri? _daemonUri;
 
-    private readonly ReaderWriterLockSlim _strategyLock = new();
-
     private readonly ISettingsService _settingsService;
     private readonly IServiceProvider _serviceProvider;
     private DockerClient? _client;
@@ -247,34 +245,26 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     public Dictionary<string, string> GetActiveSettingsSummary()
     {
-        _strategyLock.EnterReadLock();
-        try
+        return new Dictionary<string, string>(16, StringComparer.Ordinal)
         {
-            return new Dictionary<string, string>(16, StringComparer.Ordinal)
-            {
-                [ContainerExtensionModule.SettingsKeyImage] = _settingsService.SafeGetSetting(ContainerExtensionModule.DefaultImageSetting, ContainerExtensionModule.FallbackImage),
-                [ContainerExtensionModule.SettingsKeyPullPolicy] = _settingsService.SafeGetSetting(ContainerExtensionModule.PullPolicySetting, "if-not-present"),
-                [ContainerExtensionModule.SettingsKeyPlatform] = _settingsService.SafeGetSetting(ContainerExtensionModule.PlatformSetting, "auto"),
-                [ContainerExtensionModule.SettingsKeyMemory] = _settingsService.SafeGetSetting(ContainerExtensionModule.MemoryLimitSetting, 0.0) is var m && m > 0 ? $"{m:N0} MB" : "No limit",
-                [ContainerExtensionModule.SettingsKeyCpu] = _settingsService.SafeGetSetting(ContainerExtensionModule.CpuLimitSetting, 0.0) is var c && c > 0 ? string.Create(CultureInfo.InvariantCulture, $"{c:0.#} cores") : "No limit",
-                [ContainerExtensionModule.SettingsKeyTimeout] = _settingsService.SafeGetSetting(ContainerExtensionModule.TimeoutSetting, 0.0) is var t && t > 0 ? $"{t:N0} min" : "None",
-                [ContainerExtensionModule.SettingsKeyNetwork] = _settingsService.SafeGetSetting(ContainerExtensionModule.NetworkModeSetting, "bridge"),
-                [ContainerExtensionModule.SettingsKeyAutoRemove] = _settingsService.SafeGetSetting(ContainerExtensionModule.AutoRemoveSetting, true) ? "On" : "Off",
-                [ContainerExtensionModule.SettingsKeyLogLevel] = _settingsService.SafeGetSetting(ContainerExtensionModule.LogLevelSetting, "Errors Only"),
-                [ContainerExtensionModule.SettingsKeyTimestamps] = _settingsService.SafeGetSetting(ContainerExtensionModule.ShowTimestampsSetting, true) ? "On" : "Off",
-                [ContainerExtensionModule.SettingsKeyNamePrefix] = _settingsService.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, "containerextension-") is var n && string.IsNullOrWhiteSpace(n) ? "(none)" : n,
-                [ContainerExtensionModule.SettingsKeyExtraLabels] = _settingsService.SafeGetSetting(ContainerExtensionModule.ExtraFlagsSetting, "") is var e && string.IsNullOrWhiteSpace(e) ? "None" : e,
-                [ContainerExtensionModule.SettingsKeyDashboardRefresh] = _settingsService.SafeGetSetting(ContainerExtensionModule.DashboardRefreshSetting, "Manual"),
-                [ContainerExtensionModule.SettingsKeyRetention] = _settingsService.SafeGetSetting(ContainerExtensionModule.TelemetryRetentionSetting, "25"),
-                [ContainerExtensionModule.SettingsKeyRuntimePath] = _settingsService.SafeGetSetting(ContainerExtensionModule.DockerRuntimePathSetting, "") is var r && string.IsNullOrWhiteSpace(r) ? "docker (PATH)" : r,
-                [ContainerExtensionModule.SettingsKeyBypassNamedPipeCheck] = _settingsService.SafeGetSetting(ContainerExtensionModule.BypassNamedPipeCheckSetting, false) ? "Bypassed" : "Active",
-                [ContainerExtensionModule.SettingsKeyAllowNativeFallback] = _settingsService.SafeGetSetting(ContainerExtensionModule.AllowNativeFallbackSetting, false) ? "Enabled" : "Disabled"
-            };
-        }
-        finally
-        {
-            _strategyLock.ExitReadLock();
-        }
+            [ContainerExtensionModule.SettingsKeyImage] = _settingsService.SafeGetSetting(ContainerExtensionModule.DefaultImageSetting, ContainerExtensionModule.FallbackImage),
+            [ContainerExtensionModule.SettingsKeyPullPolicy] = _settingsService.SafeGetSetting(ContainerExtensionModule.PullPolicySetting, "if-not-present"),
+            [ContainerExtensionModule.SettingsKeyPlatform] = _settingsService.SafeGetSetting(ContainerExtensionModule.PlatformSetting, "auto"),
+            [ContainerExtensionModule.SettingsKeyMemory] = _settingsService.SafeGetSetting(ContainerExtensionModule.MemoryLimitSetting, 0.0) is var m && m > 0 ? $"{m:N0} MB" : "No limit",
+            [ContainerExtensionModule.SettingsKeyCpu] = _settingsService.SafeGetSetting(ContainerExtensionModule.CpuLimitSetting, 0.0) is var c && c > 0 ? string.Create(CultureInfo.InvariantCulture, $"{c:0.#} cores") : "No limit",
+            [ContainerExtensionModule.SettingsKeyTimeout] = _settingsService.SafeGetSetting(ContainerExtensionModule.TimeoutSetting, 0.0) is var t && t > 0 ? $"{t:N0} min" : "None",
+            [ContainerExtensionModule.SettingsKeyNetwork] = _settingsService.SafeGetSetting(ContainerExtensionModule.NetworkModeSetting, "bridge"),
+            [ContainerExtensionModule.SettingsKeyAutoRemove] = _settingsService.SafeGetSetting(ContainerExtensionModule.AutoRemoveSetting, true) ? "On" : "Off",
+            [ContainerExtensionModule.SettingsKeyLogLevel] = _settingsService.SafeGetSetting(ContainerExtensionModule.LogLevelSetting, "Errors Only"),
+            [ContainerExtensionModule.SettingsKeyTimestamps] = _settingsService.SafeGetSetting(ContainerExtensionModule.ShowTimestampsSetting, true) ? "On" : "Off",
+            [ContainerExtensionModule.SettingsKeyNamePrefix] = _settingsService.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, "containerextension-") is var n && string.IsNullOrWhiteSpace(n) ? "(none)" : n,
+            [ContainerExtensionModule.SettingsKeyExtraLabels] = _settingsService.SafeGetSetting(ContainerExtensionModule.ExtraFlagsSetting, "") is var e && string.IsNullOrWhiteSpace(e) ? "None" : e,
+            [ContainerExtensionModule.SettingsKeyDashboardRefresh] = _settingsService.SafeGetSetting(ContainerExtensionModule.DashboardRefreshSetting, "Manual"),
+            [ContainerExtensionModule.SettingsKeyRetention] = _settingsService.SafeGetSetting(ContainerExtensionModule.TelemetryRetentionSetting, "25"),
+            [ContainerExtensionModule.SettingsKeyRuntimePath] = _settingsService.SafeGetSetting(ContainerExtensionModule.DockerRuntimePathSetting, "") is var r && string.IsNullOrWhiteSpace(r) ? "docker (PATH)" : r,
+            [ContainerExtensionModule.SettingsKeyBypassNamedPipeCheck] = _settingsService.SafeGetSetting(ContainerExtensionModule.BypassNamedPipeCheckSetting, false) ? "Bypassed" : "Active",
+            [ContainerExtensionModule.SettingsKeyAllowNativeFallback] = _settingsService.SafeGetSetting(ContainerExtensionModule.AllowNativeFallbackSetting, false) ? "Enabled" : "Disabled"
+        };
     }
 
     public string GetDefaultImage()
@@ -294,14 +284,15 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { /* Image not found locally, proceed to pull */ }
 
-        // A build-only image is on no registry, so there is nothing to pull (see ContainerRunner.ShouldPull).
-        if (ContainerExtensionModule.IsBuildOnlyImage(image))
+        // Pulls only what a run would pull: nothing under the policy never, and no build-only image.
+        var pullPolicy = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
+        if (!ContainerRunner.ShouldPull(image, pullPolicy, imageExistsLocally: false))
         {
             return;
         }
 
         var platform = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
-        var pullParams = new ImagesCreateParameters { FromImage = image };
+        var pullParams = new ImagesCreateParameters { FromImage = ContainerRunner.PullReference(image) };
         if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
             pullParams.Platform = platform;
 
@@ -570,7 +561,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             DisposeConnection(replaced);
         }
         _reconnectGate.Dispose();
-        _strategyLock.Dispose();
         ContainerTelemetry.Shutdown();
     }
 
@@ -610,6 +600,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             {
                 hints += $"\n  Hint: The image '{image}' does not exist on Docker Hub or requires authentication.";
             }
+        }
+        // The wording of Docker, of Docker with the containerd image store and of Podman.
+        if (ex.Message.Contains("no matching manifest for", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no match for platform in manifest", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no image found in manifest list for architecture", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("no image found in image index for architecture", StringComparison.OrdinalIgnoreCase))
+        {
+            hints += $"\n  Hint: The image '{image}' is not published for the processor of this machine. In the settings, under Binary Management > Container Engine, set Image Platform to a platform it is published for, on a Mac with an Apple chip usually linux/amd64, and run the tool again.";
         }
         if (ex.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
             (!refusedPull && ex.Message.Contains("access denied", StringComparison.OrdinalIgnoreCase)) ||
@@ -712,7 +710,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
         var args = command.Arguments.ToList();
         bool isElabOrMakeOrRun = args.Any(a => a != null && (a.Equals("-m", StringComparison.Ordinal) || a.Equals("-e", StringComparison.Ordinal) || a.Equals("-r", StringComparison.Ordinal)));
-        if (!isElabOrMakeOrRun)
+        if (!isElabOrMakeOrRun || Services.Docker.DockerCommandBuilder.GhdlReadsSourceFiles(args))
         {
             return false;
         }
@@ -907,23 +905,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return await ImageManager.PruneDanglingImagesAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<string> GetContainerLogsAsync(string containerId, int tailLines = 50, CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ContainerManager.GetContainerLogsAsync(containerId, tailLines, ct).ConfigureAwait(false);
-    }
-
     public static (int imageCount, long totalSizeBytes, long reclaimableBytes) ComputeDiskUsage(IList<ImagesListResponse> images)
       => DockerImageManager.ComputeDiskUsage(images);
-
-    public async Task<(int imageCount, long totalSizeBytes, long reclaimableBytes)> GetDiskUsageSummaryAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ImageManager.GetDiskUsageSummaryAsync(ct).ConfigureAwait(false);
-    }
-
 
     /// <summary>
     /// Picks the image for a run from the first source that names one: the <c>ONEWARE_DOCKER_IMAGE</c>
@@ -1015,7 +998,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         };
     }
 
-    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess)
+    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
         double? remoteCpuCores = sysInfo?.NCPU;
@@ -1030,7 +1013,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           remoteCpuCores,
           isRootless,
           workspaceAccess,
-          mount);
+          mount,
+          outputFolders);
     }
 
     /// <summary>
@@ -1110,6 +1094,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         // daemon-independent; running them first rejects a malformed command immediately instead of
         // first blocking on EnsureInitializedAsync, which — on a host with no reachable daemon — waits
         // on the background connect and would otherwise hang before the command is ever inspected.
+        // The host shows what the error handler gets, not the returned text, so a refusal goes to both.
+        (bool success, string output) Refuse(string reason)
+        {
+            SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Error] {reason}"));
+            return (false, reason);
+        }
+
         var executable = (command.Executable ?? command.ToolName ?? string.Empty).Trim('\r', '\n', ' ', '\t');
         executable = Services.Docker.DockerCommandBuilder.HealEscapedPaths(executable);
 
@@ -1120,14 +1111,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             if (exeName.AsSpan().ContainsAny(DockerCommandBuilder.ShellSpecialChars))
             {
-                return (false, "Command executable contains prohibited shell control characters.");
+                return Refuse("Command executable contains prohibited shell control characters.");
             }
 
             foreach (var ch in exeName)
             {
                 if (char.IsControl(ch))
                 {
-                    return (false, "Command executable contains invalid control characters.");
+                    return Refuse("Command executable contains invalid control characters.");
                 }
             }
         }
@@ -1146,7 +1137,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
                     if (hasForbidden)
                     {
-                        return (false, "Nested shell expansion or command separators detected in argument: " + arg);
+                        return Refuse("Nested shell expansion or command separators detected in argument: " + arg);
                     }
                 }
             }
@@ -1182,6 +1173,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         string image = ContainerExtensionModule.FallbackImage;
         string? imageDigest = null;
         string? reconstructedDockerRun = null;
+        // This run's own exact command for its history entry; LastRawDockerRunCommand may be another run's by then.
+        string? rawDockerRun = null;
         long exitCode = -1;
         bool nativeFallbackUsed = false;
         bool wasCancelled = false;
@@ -1216,6 +1209,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         _console.SdkLog(command, $"[Docker SDK] ExecuteAsync started for '{executable}'.", RankInfo);
 
         string? errorMessage = null;
+
+        // Disposed after the finally below, so once the container is gone.
+        using var outputFolders = new OutputFolders();
 
         try
         {
@@ -1359,7 +1355,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             // Building the parameters also runs the bind check, before any output folder is created.
-            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess);
+            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);
@@ -1376,9 +1372,19 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             Services.Docker.DockerCommandBuilder.RecheckBinds(createParams,
                 mount ?? throw new InvalidOperationException("The run was built without a mount."));
 
-            reconstructedDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath());
-            LastRawDockerRunCommand = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, GetRuntimePath(), maskEnvValues: false);
-            _console.SdkLog(command, $"[Docker SDK] Equivalent CLI: {reconstructedDockerRun}", RankInfo);
+            try
+            {
+                var runtimePath = GetRuntimePath();
+                reconstructedDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, runtimePath);
+                rawDockerRun = Services.Docker.DockerRunCommandFormatter.Reconstruct(createParams, runtimePath, maskEnvValues: false);
+                _console.SdkLog(command, $"[Docker SDK] Equivalent CLI: {reconstructedDockerRun}", RankInfo);
+            }
+            catch (DockerExecutionException ex)
+            {
+                // The run itself goes through the daemon's API and does not use the runtime path.
+                _console.SdkLog(command, $"[Docker SDK] No equivalent CLI: {ex.Message}", RankInfo);
+            }
+            LastRawDockerRunCommand = rawDockerRun;
 
             _console.SdkLog(command, $"[Docker SDK] Creating and starting container...", RankInfo);
             var result = await runner.RunContainerAsync(createParams, command, ct, verdict).ConfigureAwait(false);
@@ -1467,7 +1473,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                           imageDigest: imageDigest,
                           wasCancelled: wasCancelled,
                           dockerRunCommand: reconstructedDockerRun,
-                          rawDockerRunCommand: LastRawDockerRunCommand,
+                          rawDockerRunCommand: rawDockerRun,
                           peakMemoryBytes: resourceProfile?.PeakMemoryBytes,
                           maxCpuPercent: resourceProfile?.MaxCpuPercent,
                           oomKilled: resourceProfile?.OomKilled ?? false,
@@ -1490,7 +1496,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                         ImageDigest = imageDigest,
                         WasCancelled = wasCancelled,
                         RunCommand = reconstructedDockerRun,
-                        RawRunCommand = LastRawDockerRunCommand,
+                        RawRunCommand = rawDockerRun,
                         PeakMemory = resourceProfile?.PeakMemoryBytes,
                         MaxCpu = resourceProfile?.MaxCpuPercent,
                         OomKilled = resourceProfile?.OomKilled ?? false,

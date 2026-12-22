@@ -35,6 +35,42 @@ public sealed class PathContainmentTests
         finally { Directory.Delete(wd, true); }
     }
 
+    // An "=" also stands in the name of a folder. The path is mapped as a whole then, above and below the mounted folder.
+    [Theory]
+    [InlineData("project", "clk=50MHz/top.v")]
+    [InlineData("clk=50MHz", "rtl/top.v")]
+    [InlineData("clk=50MHz", "rtl/div=2/top.v")]
+    public void PathBelowAFolderWithAnEqualsSign_MapsIntoWorkspace(string project, string file)
+    {
+        var parent = NewWorkspace();
+        try
+        {
+            var wd = Path.Combine(parent, project);
+            var source = Path.Combine(wd, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.WriteAllText(source, "module top; endmodule");
+            var output = Path.Combine(Path.GetDirectoryName(source)!, "out", "top.json");
+            var command = new ToolCommand
+            {
+                Executable = "yosys",
+                ToolName = "yosys",
+                WorkingDirectory = wd,
+                CommandArguments = new[] { source, $"-DSRC={source}", "-p", $"read_verilog {source}; write_json {output}", "-l", output }
+                    .Select(a => (ICommandArgument)new TestCommandArgument(a)).ToList()
+            };
+
+            var argv = DockerCommandBuilder.BuildContainerParameters("img:latest", command, null, null, null, (_, _) => { }).Cmd;
+
+            var mappedSource = "/workspace/" + file;
+            var mappedOutput = mappedSource.Replace("top.v", "out/top.json", StringComparison.Ordinal);
+            Assert.Equal(
+                ["yosys", mappedSource, $"-DSRC={mappedSource}", "-p", $"read_verilog {mappedSource}; write_json {mappedOutput}", "-l", mappedOutput],
+                argv);
+            Assert.True(Directory.Exists(Path.GetDirectoryName(output)));
+        }
+        finally { Directory.Delete(parent, true); }
+    }
+
     [Theory]
     [InlineData("/etc/passwd")]
     [InlineData("/etc/shadow")]

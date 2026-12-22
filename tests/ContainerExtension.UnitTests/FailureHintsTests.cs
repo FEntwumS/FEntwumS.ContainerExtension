@@ -79,6 +79,21 @@ public sealed class FailureHintsTests : IDisposable
         Assert.DoesNotContain("permission", hints, StringComparison.OrdinalIgnoreCase);
     }
 
+    // The answers of Docker, of Docker with the containerd image store and of Podman for an image that is published
+    // for another processor alone.
+    [Theory]
+    [InlineData("no matching manifest for linux/arm64/v8 in the manifest list entries")]
+    [InlineData("no match for platform in manifest sha256:0123: not found")]
+    [InlineData("choosing an image from manifest list docker://hdlc/formal:latest: no image found in manifest list for architecture \"arm64\", variant \"v8\", OS \"linux\"")]
+    [InlineData("choosing an image from manifest list docker://hdlc/formal:latest: no image found in image index for architecture \"arm64\", variant \"v8\", OS \"linux\"")]
+    public void FailureHints_ImageWithoutABuildForThisProcessor_NamesTheImagePlatform(string message)
+    {
+        var hints = DockerExecutionStrategy.FailureHints(new InvalidOperationException(message), "hdlc/formal:latest");
+
+        Assert.Contains("set Image Platform", hints, StringComparison.Ordinal);
+        Assert.Contains("linux/amd64", hints, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void FailureHints_AccessDeniedOtherThanAPull_SuggestsCheckingPermissions()
     {

@@ -59,9 +59,12 @@ public partial class DockerDiagnosticsView : UserControl
     private readonly StackPanel _imagesContent;
     private readonly StackPanel _telemetryContent;
     private readonly StackPanel _toolchainContent;
+    // The image the Toolchain Environment section was last built for or switched to; null before the first time.
+    private string? _toolchainImage;
     private readonly TextBlock _headerTitle;
     private string _pluginVersion;
-    private readonly StackPanel _quickActionsRow;
+    // The quick actions that need the daemon; those of the settings and of the clipboard are not among them.
+    private readonly StackPanel _daemonActions = new() { Spacing = 8 };
     private readonly ISettingsService _settingsService;
     private readonly TextBox _searchBox;
     private readonly IServiceProvider _serviceProvider;
@@ -299,9 +302,8 @@ public partial class DockerDiagnosticsView : UserControl
         header.Children.Add(statusBar);
 
         // Quick Actions (inline below header)
-        _quickActionsRow = BuildQuickActionsRow();
-        _quickActionsRow.Opacity = 0.5;  // dimmed until daemon is confirmed reachable
-        _quickActionsRow.IsEnabled = false;
+        var quickActionsRow = BuildQuickActionsRow();
+        SetDaemonActionsEnabled(false);  // dimmed until daemon is confirmed reachable
 
         // KPI Row
         var kpiGrid = new Grid
@@ -439,7 +441,7 @@ public partial class DockerDiagnosticsView : UserControl
                 header,
                 _statusBanner,
                 _searchBox,
-                _quickActionsRow,
+                quickActionsRow,
                 kpiGrid,
                 sectionsPanel
             }
@@ -1171,8 +1173,7 @@ public partial class DockerDiagnosticsView : UserControl
         }
 
         PopulateConfig(settings);
-        _quickActionsRow.IsEnabled = true;
-        _quickActionsRow.Opacity = 1.0;
+        SetDaemonActionsEnabled(true);
         _ = PopulateTelemetryAsync();
         UpdateHeaderBadge(containers.Count);
         UpdateLastRefreshedTimestamp();
@@ -1187,8 +1188,7 @@ public partial class DockerDiagnosticsView : UserControl
         }
         _headerTitle.Text = $"{ContainerExtensionModule.DashboardTitle} — Offline / API Error";
         ToolTip.SetTip(_headerTitle, ex.Message);
-        _quickActionsRow.IsEnabled = false;
-        _quickActionsRow.Opacity = 0.5;
+        SetDaemonActionsEnabled(false);
         PopulateStatus(false, null);
 
         // KPI metrics (offline state)
@@ -1218,8 +1218,8 @@ public partial class DockerDiagnosticsView : UserControl
     /// <summary>Populates the Toolchain Environment section by checking the remote registry for default image updates.</summary>
     private async Task PopulateToolchainEnvironmentAsync()
     {
-        var settings = _strategy.GetActiveSettingsSummary();
-        var currentImage = settings.GetValueOrDefault("Image", ContainerExtensionModule.FallbackImage);
+        var currentImage = _strategy.GetDefaultImage();
+        _toolchainImage = currentImage;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -1259,7 +1259,8 @@ public partial class DockerDiagnosticsView : UserControl
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (!_hasAttached || _toolchainContent == null)
+            // A newer image took over while the tags of this one were fetched.
+            if (!_hasAttached || _toolchainContent == null || !string.Equals(_toolchainImage, currentImage, StringComparison.Ordinal))
             {
                 return;
             }
@@ -1283,46 +1284,25 @@ public partial class DockerDiagnosticsView : UserControl
 
             if (tags.Count > 0)
             {
-                var comboBox = new ComboBox
-                {
-                    Width = 250,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 12,
-                    Margin = new Thickness(0, 4, 8, 4)
-                };
-                AutomationProperties.SetName(comboBox, "Active toolchain image and tag");
-                var lastColonIdx = currentImage.LastIndexOf(':');
-                var lastSlashIdx = currentImage.LastIndexOf('/');
-                string baseImage;
-                if (lastColonIdx > lastSlashIdx)
-                {
-                    baseImage = currentImage.Substring(0, lastColonIdx);
-                }
-                else
-                {
-                    baseImage = currentImage;
-                }
-                var items = tags.Select(t => $"{baseImage}:{t}").ToList();
-                comboBox.ItemsSource = items;
-                comboBox.SelectedItem = items.FirstOrDefault(i => i.Equals(currentImage, StringComparison.OrdinalIgnoreCase)) ?? items.FirstOrDefault();
-
                 // Only allow switching to tags for the current image
-                comboBox.SelectionChanged += (s, e) =>
+                var comboBox = ToolchainImageBox.Create(currentImage, tags, newImage =>
                 {
-                    if (comboBox.SelectedItem is string newImage && !string.Equals(newImage, currentImage, StringComparison.Ordinal))
+                    try
                     {
-                        try
-                        {
-                            _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, newImage);
-                            ShowTemporaryStatus($"Active toolchain image set to '{newImage}'.");
-                            _ = RefreshAllSafeAsync(); // refresh configuration display
-                        }
-                        catch (Exception ex)
-                        {
-                            ShowTemporaryError("Failed to change active image", ex);
-                        }
+                        _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, newImage);
+                        _toolchainImage = newImage;
+                        ShowTemporaryStatus($"Active toolchain image set to '{newImage}'.");
+                        _ = RefreshAllSafeAsync(); // refresh configuration display
                     }
-                };
+                    catch (Exception ex)
+                    {
+                        ShowTemporaryError("Failed to change active image", ex);
+                    }
+                });
+                comboBox.Width = 250;
+                comboBox.VerticalAlignment = VerticalAlignment.Center;
+                comboBox.FontSize = 12;
+                comboBox.Margin = new Thickness(0, 4, 8, 4);
 
                 row.Children.Add(comboBox);
             }
@@ -1585,6 +1565,12 @@ public partial class DockerDiagnosticsView : UserControl
     private void PopulateConfig(Dictionary<string, string> settings)
     {
         _configContent.Children.Clear();
+
+        // An image changed in the settings, not in the box itself, has to reach the Toolchain Environment section too.
+        if (_toolchainImage != null && !string.Equals(_toolchainImage, _strategy.GetDefaultImage(), StringComparison.Ordinal))
+        {
+            _ = PopulateToolchainEnvironmentAsync();
+        }
 
         // Extension Metadata Card
         var telemetryPath = ContainerTelemetry.TelemetryFilePath;
@@ -1907,6 +1893,7 @@ public partial class DockerDiagnosticsView : UserControl
 
         var settingsCard = CreateCard("Quick Settings", settingsRow, defaultExpanded: false);
         actionsPanel.Children.Add(settingsCard);
+        actionsPanel.Children.Add(_daemonActions);
 
         // Group 2: Image Operations
         var imageRow = new WrapPanel
@@ -2104,7 +2091,7 @@ public partial class DockerDiagnosticsView : UserControl
         }, "Remove ALL unused images (not just dangling). This frees disk space but deleted images must be re-pulled."));
 
         var imageCard = CreateCard("Image Operations", imageRow, defaultExpanded: false);
-        actionsPanel.Children.Add(imageCard);
+        _daemonActions.Children.Add(imageCard);
 
         // Group 3: Engine Diagnostics & Cleanup
         var engineRow = new WrapPanel
@@ -2163,9 +2150,15 @@ public partial class DockerDiagnosticsView : UserControl
         }, "Remove ALL stopped containers, dangling images, and unused networks. This cannot be undone."));
 
         var engineCard = CreateCard("Engine & Cleanup", engineRow, defaultExpanded: false);
-        actionsPanel.Children.Add(engineCard);
+        _daemonActions.Children.Add(engineCard);
 
         return actionsPanel;
+    }
+
+    private void SetDaemonActionsEnabled(bool enabled)
+    {
+        _daemonActions.IsEnabled = enabled;
+        _daemonActions.Opacity = enabled ? 1.0 : 0.5;
     }
 
     /// <summary>Updates the header title to include the container count badge.</summary>
@@ -2365,7 +2358,7 @@ public partial class DockerDiagnosticsView : UserControl
     private const string PinnedBuildLabel = "Pinned (recommended)";
 
     // Reads the repository-pinned oss-cad-suite release tag (ARG RELEASE_TAG=) from the bundled Dockerfile so
-    // the Build dialog can show the concrete version (e.g. "Pinned 2026-12-18") instead of a bare "Pinned".
+    // the Build dialog can show the concrete version (e.g. "Pinned 2026-12-21") instead of a bare "Pinned".
     // Returns false if the Dockerfile cannot be located or parsed; the dialog then uses the generic label.
     // The version is NOT duplicated into C# — the Dockerfile remains the single source of truth.
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000",

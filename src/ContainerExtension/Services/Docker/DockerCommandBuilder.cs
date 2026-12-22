@@ -186,7 +186,8 @@ internal static class DockerCommandBuilder
       double? remoteCpuCores = null,
       bool isRootless = false,
       bool? workspaceWritable = null,
-      ContainerMount? mount = null)
+      ContainerMount? mount = null,
+      OutputFolders? runFolders = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
         ArgumentNullException.ThrowIfNull(command);
@@ -221,8 +222,9 @@ internal static class DockerCommandBuilder
         var rawPrefix = settingsService.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, "containerextension-");
 
         // The output folders the arguments name are collected here and created only once every check has passed, so
-        // a run that is rejected leaves nothing behind.
-        var outputFolders = new List<string>();
+        // a run that is rejected leaves nothing behind. With each goes whether it is to stay after the run.
+        var outputFolders = new List<(string Folder, bool Stays)>();
+        string? previousArg = null;
         if (command.Arguments != null && command.Arguments.Count > 0)
         {
             foreach (var arg in command.Arguments)
@@ -237,6 +239,8 @@ internal static class DockerCommandBuilder
                 }
                 try
                 {
+                    var isDefinition = IsDefinition(arg, previousArg);
+                    previousArg = arg;
                     ReadOnlySpan<char> argSpan = arg.AsSpan();
                     var segments = new List<string>(arg.Length / 10 + 2);
                     int start = 0;
@@ -262,7 +266,7 @@ internal static class DockerCommandBuilder
                         {
                             inSingleQuotes = !inSingleQuotes;
                         }
-                        else if ((c == '=' || c == ' ') && !inDoubleQuotes && !inSingleQuotes)
+                        else if ((c == ' ' || (c == '=' && !Path.IsPathRooted(argSpan[start..idx]))) && !inDoubleQuotes && !inSingleQuotes)
                         {
                             if (idx > start)
                             {
@@ -279,7 +283,9 @@ internal static class DockerCommandBuilder
                     foreach (var rawSeg in segments)
                     {
                         var segment = rawSeg.Trim('"', '\'', '\r', '\n', ' ');
-                        if (string.IsNullOrEmpty(segment) || segment.StartsWith('-'))
+                        // An option, a plusarg such as +incdir+rtl/inc or a URL is no path.
+                        if (string.IsNullOrEmpty(segment) || segment.StartsWith('-') ||
+                            (segment.StartsWith('+') && segment.IndexOf('+', 1) > 0) || segment.Contains("://", StringComparison.Ordinal))
                         {
                             continue;
                         }
@@ -310,9 +316,11 @@ internal static class DockerCommandBuilder
                                 // out-of-bound target here; ResolvePhysicalPath would leave it unresolved and let
                                 // Directory.CreateDirectory follow it at the OS level.
                                 var canonicalDir = GetCanonicalPath(absoluteDir);
-                                if (IsAtOrBelow(canonicalDir, mount.WorkingDirCanonical) && !Directory.Exists(absoluteDir))
+                                // One that exists is named as well: it can be another run's, which would take it back.
+                                if (IsAtOrBelow(canonicalDir, mount.WorkingDirCanonical))
                                 {
-                                    outputFolders.Add(absoluteDir);
+                                    // A value without a letter, such as 1/2.5, is a number.
+                                    outputFolders.Add((canonicalDir, isDefinition && segment.Any(char.IsLetter)));
                                 }
                             }
                         }
@@ -340,6 +348,7 @@ internal static class DockerCommandBuilder
             bool isGhdlMakeOrElabOrRun = false;
             var rawExe = command.Executable ?? command.ToolName ?? "";
             if (rawExe.Contains("ghdl", StringComparison.OrdinalIgnoreCase) &&
+                !GhdlReadsSourceFiles(argsList) &&
                 argsList.Any(arg => arg != null && (
                     arg.Equals("-m", StringComparison.Ordinal) ||
                     arg.Equals("-e", StringComparison.Ordinal) ||
@@ -673,15 +682,18 @@ internal static class DockerCommandBuilder
         EnsureBindsStayInTheProject(createParams.HostConfig.Binds, mount);
 
         // Every check of the run has passed; only now are the output folders created.
-        foreach (var folder in outputFolders.Distinct(StringComparer.Ordinal))
+        foreach (var (folder, stays) in outputFolders)
         {
-            if (Directory.Exists(folder))
-            {
-                continue;
-            }
             try
             {
-                Directory.CreateDirectory(folder);
+                if (stays || runFolders == null)
+                {
+                    OutputFolders.CreateToStay(folder);
+                }
+                else
+                {
+                    runFolders.Create(folder);
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -691,6 +703,23 @@ internal static class DockerCommandBuilder
 
         return createParams;
     }
+
+    // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in
+    // `ghdl --synth a.vhd b.vhd -e top` or `ghdl -c a.vhd -r top`. GHDL reads its command from the first argument, so
+    // a call that begins with -e, -r or -m names units only.
+    internal static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
+    {
+        var command = arguments.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
+        return command is not ("-m" or "-e" or "-r" or "--elab" or "--run") && arguments.Any(a => a is "-e" or "-r");
+    }
+
+    // Whether an argument gives a macro, a parameter or a generic a value, as in -DDUMP=wave/top.vcd, -D DUMP=... or
+    // +define+DUMP=...: a simulation that is built with it can write to that path in a later run.
+    private static bool IsDefinition(string arg, string? previousArg) =>
+        arg.Contains('=', StringComparison.Ordinal) &&
+        (previousArg is "-D" or "-P" or "-G" or "-g" ||
+         arg.StartsWith("+define+", StringComparison.Ordinal) || arg.StartsWith("-pvalue+", StringComparison.Ordinal) ||
+         (arg.Length > 2 && arg[0] == '-' && arg[1] is 'D' or 'P' or 'G' or 'g'));
 
     // The host folder a folder argument names: a container path below /workspace lies below the mounted folder, any
     // other path is taken relative to the working directory. Null for a container path that leaves /workspace.
@@ -1718,7 +1747,8 @@ internal static class DockerCommandBuilder
         string? mapped;
         try
         {
-            var eqIdx = path.IndexOf('=');
+            // In a rooted path, an "=" belongs to the name of a file or a folder.
+            var eqIdx = Path.IsPathRooted(path) ? -1 : path.IndexOf('=');
             if (eqIdx > 0)
             {
                 var optionPrefix = path[..(eqIdx + 1)];
@@ -2019,7 +2049,8 @@ internal static class DockerCommandBuilder
             {
                 inSingleQuotes = !inSingleQuotes;
             }
-            else if ((c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '=' || c == ';' || c == ',') && !inDoubleQuotes && !inSingleQuotes)
+            else if ((c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ';' || c == ',' || (c == '=' && !Path.IsPathRooted(span[start..idx])))
+                && !inDoubleQuotes && !inSingleQuotes)
             {
                 if (idx > start)
                 {
@@ -2082,6 +2113,10 @@ internal static class DockerCommandBuilder
         {
             return false;
         }
+        if (Path.IsPathRooted(arg) || arg.StartsWith("~/", StringComparison.Ordinal) || arg.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
 
         var eqIdx = arg.IndexOf('=');
         if (eqIdx > 0)
@@ -2119,11 +2154,6 @@ internal static class DockerCommandBuilder
                 pathPart = s;
                 return true;
             }
-        }
-
-        if (Path.IsPathRooted(arg) || arg.StartsWith("~/", StringComparison.Ordinal) || arg.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            return true;
         }
 
         return false;

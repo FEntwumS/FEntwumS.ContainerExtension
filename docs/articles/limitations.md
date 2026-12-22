@@ -73,6 +73,31 @@ before the image is pulled, with an error that names the folder and, where a sym
 a path with a colon, the place it resolves to. Rename the folder or move it to a path without a
 colon.
 
+## Program names of OneWare Studio that the image does not carry
+
+OneWare Studio offers some programs of the OSS CAD Suite by names that the suite no longer or never
+had. Such a call fails in the container, as it does with a native installation of the same suite.
+Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-21, these are:
+
+- `nextpnr-machxo2` and `nextpnr-gowin`, two choices of the **NextPnr Tool** setting. Both device
+  families are part of `nextpnr-himbaechel`, which is a choice of the same setting; it takes the device
+  with `--device` and its other options in a form of its own.
+- `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
+
+## Folders that a run creates for its outputs
+
+Most tools write only into folders that exist, so a run creates the missing folder of every path its
+arguments name, and removes those that are still empty when it has ended. Which path names an output
+cannot be told from the arguments alone, which has two effects:
+
+- While a run lasts, the working directory can hold an empty folder for a name that is no output, such
+  as `top/u1` for the design object in `yosys -p "select top/u1/reg_q"`. When OneWare Studio ends
+  before the run does, it stays.
+- The folder in the value of a macro, a parameter or a generic, as in `iverilog -DDUMP=wave/top.vcd` or
+  `verilator -GDUMP="wave/top.vcd"`, stays after the run even when it is empty, since the simulation
+  built with it writes there only in a later run. A value that is an expression, such as `-DSUM=a/b`,
+  therefore leaves an empty folder `a`; one of digits alone, such as `-DRATIO=1/2.5`, does not.
+
 ## The container E2E suite is gated out of CI
 
 The end-to-end suite in `tests/ContainerExtension.UnitTests/DockerExecutionE2ETests.cs` exercises the

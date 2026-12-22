@@ -38,12 +38,6 @@ Dockerfile  text eol=lf
 *.sarif     text
 *.spdx.json text
 
-# -- Export Ignores (Exclude from release zip) --------------------------------
-.github/    export-ignore
-tests/      export-ignore
-docs/       export-ignore
-.gitignore  export-ignore
-
 # -- Binary / Media (never touch line endings) --------------------------------
 *.png       binary
 *.jpg       binary
