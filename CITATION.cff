@@ -14,8 +14,8 @@ authors:
     affiliation: TH Köln
     website: "https://mtorun0x7cd.com"
     orcid: "https://orcid.org/0009-0003-7932-9043"
-date-released: "2026-12-19"
-version: "1.2.8"
+date-released: "2026-12-22"
+version: "1.2.9"
 doi: 10.5281/zenodo.25451628
 identifiers:
   - type: doi

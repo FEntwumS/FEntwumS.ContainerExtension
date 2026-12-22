@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-12-22
+
+Fixes faults of runs and of the Container Dashboard, such as an image without a tag that downloaded every tag of its repository, a path below a folder with an `=` in its name that no tool found, and an Execution History that stayed empty once its log was larger than 32 KiB. The toolchain image can be built on Apple Silicon again, takes 3.53 GB instead of 6.34 GB and is built from OSS CAD Suite 2026-12-21; an image that is already there stays as it is until it is built again with Build Local Image. The release also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer and brings the guides in line with the code. OneWare Studio 1.0.45 or later is still required.
+
 ### Changed
 
 - The toolchain image is built from the OSS CAD Suite release 2026-12-21, which Build Local Image offers as `Pinned 2026-12-21 (recommended)`, instead of 2026-12-18; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image was built, and small designs ran in it through synthesis, place and route and packing for iCE40, ECP5, Gowin and GateMate, through simulation with Icarus Verilog and Verilator, and through analysis, elaboration and synthesis with GHDL.
