@@ -3,7 +3,7 @@
   "type": "Plugin",
   "name": "OneWare Container Extension",
   "id": "ContainerExtension",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "description": "Runs GHDL, Yosys, nextpnr and other FPGA tools in Docker or Podman containers.",
   "license": "MIT",
   "iconUrl": "https://raw.githubusercontent.com/FEntwumS/FEntwumS.ContainerExtension/main/Icon.svg",
@@ -242,6 +242,15 @@
     },
     {
       "version": "1.2.8",
+      "minStudioVersion": "1.0.45.0",
+      "targets": [
+        {
+          "target": "all"
+        }
+      ]
+    },
+    {
+      "version": "1.2.9",
       "minStudioVersion": "1.0.45.0",
       "targets": [
         {
