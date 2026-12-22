@@ -274,6 +274,18 @@ public static partial class RegistryClient
         return false;
     }
 
+    // The host of a registry written as host or host:port, or null when what follows the colon is no port.
+    internal static string? HostOfRegistry(string registry)
+    {
+        var colon = registry.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return registry;
+        }
+        var isPort = ushort.TryParse(registry.AsSpan(colon + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port > 0;
+        return isPort && colon > 0 ? registry[..colon] : null;
+    }
+
     private static bool IsValidRegistryIdentifier(string input)
     {
         if (string.IsNullOrEmpty(input))
@@ -446,18 +458,19 @@ public static partial class RegistryClient
 
                         bool isLoopback = IsLoopbackRegistry(parts.Registry);
 
-                        // A registry segment is a bare host identifier: IsValidRegistryIdentifier below
-                        // rejects any ':' (so a scheme-bearing "http://host" is dropped to an empty result),
+                        // A registry segment is a host with or without a port: HostOfRegistry refuses a colon
+                        // without a port (so a scheme-bearing "http://host" is dropped to an empty result),
                         // and HTTPS is enforced by construction when the request URL is built. No separate
                         // substring "http" check is needed — and an unanchored one false-rejected legitimate
                         // hosts like "http.example.com".
-                        if (!IsValidRegistryIdentifier(parts.Namespace) || !IsValidRegistryIdentifier(parts.Repository) || !IsValidRegistryIdentifier(parts.Registry))
+                        var registryHost = HostOfRegistry(parts.Registry);
+                        if (!IsValidRegistryIdentifier(parts.Namespace) || !IsValidRegistryIdentifier(parts.Repository) || registryHost is null || !IsValidRegistryIdentifier(registryHost))
                         {
                             AddToCache(key, []);
                             return [];
                         }
 
-                        var hostToResolve = string.IsNullOrEmpty(parts.Registry) ? "hub.docker.com" : parts.Registry;
+                        var hostToResolve = string.IsNullOrEmpty(registryHost) ? "hub.docker.com" : registryHost;
                         // SSRF gate. The well-known public endpoints and explicit loopback are exempt; any
                         // other host is rejected when DNS resolves it to a loopback or internal address,
                         // preventing a crafted reference from steering requests at the local network.
@@ -1050,9 +1063,6 @@ internal class GhcrTokenResponse
 {
     [JsonPropertyName("token")] public string? Token { get; set; }
     [JsonPropertyName("access_token")] public string? AccessToken { get; set; }
-    // Mirror the GHCR token payload; serializer-bound and retained for forward use (token lifetime handling).
-    [JsonPropertyName("expires_in")] public int? ExpiresIn { get; set; }
-    [JsonPropertyName("issued_at")] public string? IssuedAt { get; set; }
 }
 
 [JsonSerializable(typeof(HubResponse))]

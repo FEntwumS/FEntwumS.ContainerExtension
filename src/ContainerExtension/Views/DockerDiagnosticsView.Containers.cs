@@ -76,13 +76,6 @@ public partial class DockerDiagnosticsView
 
             try
             {
-                var logs = await _strategy.GetContainerLogsAsync(logContainerId, ct: CancellationToken.None);
-                if (!_hasAttached)
-                {
-                    _openLogWindows.TryRemove(logContainerId, out _);
-                    return;
-                }
-
                 string containerLabel = "";
                 lock (_cachedDataLock)
                 {
@@ -101,21 +94,6 @@ public partial class DockerDiagnosticsView
                 if (string.IsNullOrEmpty(sanitizedLabel))
                 {
                     sanitizedLabel = "container";
-                }
-
-                var formattedLogs = string.Empty;
-                if (!string.IsNullOrWhiteSpace(logs))
-                {
-                    var sb = new StringBuilder();
-                    using (var reader = new StringReader(logs))
-                    {
-                        string? l;
-                        while ((l = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
-                        {
-                            sb.AppendLine(AlignLogTimestamp(l));
-                        }
-                    }
-                    formattedLogs = sb.ToString();
                 }
 
                 await Dispatcher.UIThread.InvokeAsync(() =>
@@ -178,18 +156,6 @@ public partial class DockerDiagnosticsView
                     var logLock = new System.Threading.Lock();
                     var logLines = new List<string>();
                     var filterText = "";
-
-                    if (!string.IsNullOrWhiteSpace(formattedLogs))
-                    {
-                        var initialLines = formattedLogs.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-                        foreach (var il in initialLines)
-                        {
-                            if (!string.IsNullOrEmpty(il))
-                            {
-                                logLines.Add(il);
-                            }
-                        }
-                    }
 
                     void UpdateLogUI()
                     {
@@ -462,35 +428,13 @@ public partial class DockerDiagnosticsView
                                     }
                                 }, cts.Token);
 
-                                var batch = new List<string>();
-                                var lastBatchTime = Environment.TickCount64;
-
+                                // The stream begins with the last lines the container wrote and goes on with the new
+                                // ones, so it alone fills the window.
                                 await foreach (var logLine in _strategy.StreamContainerLogsAsync(logContainerId, cts.Token).ConfigureAwait(false))
-                                {
-                                    var alignedLine = AlignLogTimestamp(logLine);
-                                    batch.Add(alignedLine ?? string.Empty);
-
-                                    if (batch.Count >= 50 || (Environment.TickCount64 - lastBatchTime) > 100)
-                                    {
-                                        lock (logLock)
-                                        {
-                                            logLines.AddRange(batch);
-                                            if (logLines.Count > 2500)
-                                            {
-                                                logLines.RemoveRange(0, logLines.Count - 2000);
-                                            }
-                                            needsUpdate = true;
-                                        }
-                                        batch.Clear();
-                                        lastBatchTime = Environment.TickCount64;
-                                    }
-                                }
-
-                                if (batch.Count > 0)
                                 {
                                     lock (logLock)
                                     {
-                                        logLines.AddRange(batch);
+                                        logLines.Add(AlignLogTimestamp(logLine));
                                         if (logLines.Count > 2500)
                                         {
                                             logLines.RemoveRange(0, logLines.Count - 2000);
@@ -504,13 +448,10 @@ public partial class DockerDiagnosticsView
                             }
                             catch (Exception ex)
                             {
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                                lock (logLock)
                                 {
-                                    if (weakTextBox.TryGetTarget(out var tb))
-                                    {
-                                        tb.Text += $"\n[Log Stream Failed: {ex.Message}]";
-                                    }
-                                });
+                                    logLines.Add($"[Log Stream Failed: {ex.Message}]");
+                                }
                             }
                             finally
                             {
@@ -539,6 +480,8 @@ public partial class DockerDiagnosticsView
                                 catch (ObjectDisposedException)
                                 {
                                 }
+                                // The refresh above has ended, perhaps before it showed the last lines.
+                                UpdateLogUI();
                             }
                         }, CancellationToken.None);
 

@@ -95,6 +95,12 @@ public static partial class ContainerTelemetry
     /// </summary>
     public static bool IsVerbose => CurrentLogLevelRank >= 3;
 
+    /// <summary>
+    /// Gets a value indicating whether the log level leaves successful runs out of the log, so that its share of
+    /// successful runs says nothing.
+    /// </summary>
+    internal static bool LeavesOutSuccessfulRuns => CurrentLogLevelRank == 1;
+
     private static System.Threading.Channels.Channel<TelemetryErrorEntry> ErrorChannel =
         System.Threading.Channels.Channel.CreateUnbounded<TelemetryErrorEntry>(new System.Threading.Channels.UnboundedChannelOptions
         {
@@ -651,7 +657,6 @@ public static partial class ContainerTelemetry
                                 {
                                     lineBytes.Reverse();
                                     var line = System.Text.Encoding.UTF8.GetString(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lineBytes));
-                                    if (line.Length > 65536) line = line[..65536];
                                     results.Add(line);
                                     lineBytes.Clear();
                                     linesFound++;
@@ -667,7 +672,6 @@ public static partial class ContainerTelemetry
                     {
                         lineBytes.Reverse();
                         var line = System.Text.Encoding.UTF8.GetString(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lineBytes));
-                        if (line.Length > 65536) line = line[..65536];
                         results.Add(line);
                     }
                 }
@@ -749,7 +753,7 @@ public static partial class ContainerTelemetry
       string image, string tool, double durationSeconds, long exitCode, string? imageDigest = null,
       bool wasCancelled = false, string? dockerRunCommand = null, long? peakMemoryBytes = null,
       double? maxCpuPercent = null, bool oomKilled = false, int maxEntries = 0, string? errorMessage = null,
-      string? rawDockerRunCommand = null, bool isDebug = false)
+      string? rawDockerRunCommand = null)
     {
         if (Volatile.Read(ref _isShutdown) == 1)
         {
@@ -766,10 +770,6 @@ public static partial class ContainerTelemetry
             return;
         }
         if (rank == 1 && exitCode == 0 && errorMessage == null && !wasCancelled)
-        {
-            return;
-        }
-        if (!IsVerbose && isDebug)
         {
             return;
         }
@@ -1773,10 +1773,10 @@ public static partial class ContainerTelemetry
                                     var lineBytes = new List<byte>();
                                     try
                                     {
-                                        int start = 0;
                                         int bytesRead;
                                         while ((bytesRead = stream.Read(buffer, 0, buffer.Length)) > 0)
                                         {
+                                            int start = 0;
                                             for (int i = 0; i < bytesRead; i++)
                                             {
                                                 if (buffer[i] == '\n')

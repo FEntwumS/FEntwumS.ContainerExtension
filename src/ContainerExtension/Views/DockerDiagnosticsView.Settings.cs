@@ -188,7 +188,7 @@ public partial class DockerDiagnosticsView
 
         var showTimestamps = _settingsService.SafeGetSetting(ContainerExtensionModule.ShowTimestampsSetting, true);
         var showTimestampsCheckBox = new CheckBox { Content = "Include Timestamps in Logs", IsChecked = showTimestamps, FontSize = 12 };
-        formPanel.Children.Add(CreateFormItem("Timestamps", "Prepend time signatures to stdout/stderr in log windows.", showTimestampsCheckBox));
+        formPanel.Children.Add(CreateFormItem("Timestamps", "Prepend the time to the extension's own messages in a tool's output.", showTimestampsCheckBox));
 
         var dashboardRefresh = _settingsService.SafeGetSetting(ContainerExtensionModule.DashboardRefreshSetting, "Manual");
         var refreshComboBox = new ComboBox

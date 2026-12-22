@@ -1,13 +1,15 @@
 name: Docker Build, Test & Scan
 
 on:
+  # Changes reach main only through dev and with the same content, so a run for main would build and
+  # scan the image of the run on dev again.
   push:
-    branches: [ "main", "dev" ]
+    branches: [ "dev" ]
     paths:
       - 'docker/**'
       - '.github/workflows/docker-build.yml'
   pull_request:
-    branches: [ "main", "dev" ]
+    branches: [ "dev" ]
     paths:
       - 'docker/**'
       - '.github/workflows/docker-build.yml'
@@ -22,8 +24,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A newer push cancels the running checks of a pull request only. On main and dev a running
-  # check finishes, so a merged commit is not left with a cancelled run.
+  # A newer push cancels the running checks of a pull request only. On dev a running check
+  # finishes, so a merged commit is not left with a cancelled run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -42,8 +44,9 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-    # The 7 GB toolchain image, its build cache, and Trivy's image export together exceed the runner's
-    # default free disk. Reclaim space from preinstalled toolchains this job does not use.
+    # The 3.5 GB toolchain image, its build cache, and Trivy's image export together can exceed the
+    # 14 GB of storage that GitHub documents for this runner. Reclaim space from preinstalled
+    # toolchains this job does not use.
     - name: Free up runner disk space
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -75,7 +78,7 @@ jobs:
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
-    # Scan once to JSON. A single image export keeps the 7 GB toolchain image within the runner's disk
+    # Scan once to JSON. A single image export keeps the toolchain image within the runner's disk
     # budget (two exports previously exhausted /tmp). exit-code 0 so findings never fail this step;
     # the next step both reports them and applies the gate.
     - name: Trivy scan (fixable HIGH/CRITICAL)

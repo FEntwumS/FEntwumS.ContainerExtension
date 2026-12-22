@@ -70,7 +70,8 @@ public partial class DockerDiagnosticsView
                 try
                 {
                     // Compute a simple fingerprint to prevent layout thrashing on every tick
-                    var fp = HashCode.Combine(totalRuns, _searchFilter ?? string.Empty, retentionStr, _historySort.column, _historySort.ascending);
+                    var leavesOutSuccesses = ContainerTelemetry.LeavesOutSuccessfulRuns;
+                    var fp = HashCode.Combine(totalRuns, _searchFilter ?? string.Empty, retentionStr, _historySort.column, _historySort.ascending, leavesOutSuccesses);
                     if (entries.Count > 0)
                     {
                         fp = HashCode.Combine(fp, entries[0].Timestamp);
@@ -99,7 +100,7 @@ public partial class DockerDiagnosticsView
                         return;
                     }
 
-                    var statsRow = BuildTelemetryStatsRow(totalRuns, successRate, avgDuration, logExists);
+                    var statsRow = BuildTelemetryStatsRow(RunFigures(totalRuns, successRate, avgDuration, leavesOutSuccesses), logExists);
                     if (statsRow != null)
                     {
                         newChildren.Add(statsRow);
@@ -195,14 +196,20 @@ public partial class DockerDiagnosticsView
         }
     }
 
-    private static StackPanel? BuildTelemetryStatsRow(int totalRuns, double successRate, double avgDuration, bool logExists)
+    // The line above the history, empty without a run.
+    internal static string RunFigures(int totalRuns, double successRate, double avgDuration, bool leavesOutSuccesses) =>
+        totalRuns == 0 ? ""
+        : leavesOutSuccesses ? $"{totalRuns} runs recorded, at Errors Only without the successful ones | avg {avgDuration}s"
+        : $"{totalRuns} runs | {successRate}% success | avg {avgDuration}s";
+
+    private static StackPanel? BuildTelemetryStatsRow(string runFigures, bool logExists)
     {
         var statsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (totalRuns > 0)
+        if (runFigures.Length > 0)
         {
             statsRow.Children.Add(new TextBlock
             {
-                Text = $"{totalRuns} runs | {successRate}% success | avg {avgDuration}s",
+                Text = runFigures,
                 FontFamily = MonoFont,
                 FontSize = 11,
                 Foreground = FontColor,

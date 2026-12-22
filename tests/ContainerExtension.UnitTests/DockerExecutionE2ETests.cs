@@ -1029,6 +1029,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
     public async Task F2_Verilog_MissingFile_Boundary()
     {
         using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue("ContainerImage_iverilog", "hdlc/iverilog:latest");
         using var strategy = new DockerExecutionStrategy(provider);
 
         var command = new ToolCommand
@@ -1040,6 +1041,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         };
         var (success, output) = await strategy.ExecuteAsync(command);
         Assert.False(success, output);
+        Assert.Contains("missing_file_abc.v: No such file or directory", output, StringComparison.Ordinal);
     }
 
     [FactIfNoCI]
@@ -1052,6 +1054,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(tempDir, "bad.v"), "module bad invalid syntax;");
 
             using var provider = new E2ETestServiceProvider();
+            provider.SettingsService.SetSettingValue("ContainerImage_iverilog", "hdlc/iverilog:latest");
             using var strategy = new DockerExecutionStrategy(provider);
 
             var command = new ToolCommand
@@ -1063,6 +1066,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
             };
             var (success, output) = await strategy.ExecuteAsync(command);
             Assert.False(success, output);
+            Assert.Contains("bad.v:1: syntax error", output, StringComparison.Ordinal);
         }
         finally { try { Directory.Delete(tempDir, true); } catch { } }
     }
@@ -1090,6 +1094,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
     public async Task F2_Verilator_InvalidFlag_Boundary()
     {
         using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue("ContainerImage_verilator", "hdlc/verilator:latest");
         using var strategy = new DockerExecutionStrategy(provider);
 
         var command = new ToolCommand
@@ -1101,6 +1106,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         };
         var (success, output) = await strategy.ExecuteAsync(command);
         Assert.False(success, output);
+        Assert.Contains("Invalid option: --invalid-flag-abc", output, StringComparison.Ordinal);
     }
 
     [FactIfNoCI]
@@ -1246,6 +1252,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
     public async Task F4_NextPNR_MissingNetlist_Boundary()
     {
         using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue("ContainerImage_nextpnr-ice40", "fentwums/oss-cad-suite:latest");
         using var strategy = new DockerExecutionStrategy(provider);
 
         var command = new ToolCommand
@@ -1259,6 +1266,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         };
         var (success, output) = await strategy.ExecuteAsync(command);
         Assert.False(success, output);
+        Assert.Contains("Failed to open '--json' file 'missing_netlist.json'", output, StringComparison.Ordinal);
     }
 
     [FactIfNoCI]
@@ -1269,6 +1277,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         try
         {
             using var provider = new E2ETestServiceProvider();
+            provider.SettingsService.SetSettingValue("ContainerImage_nextpnr-ice40", "fentwums/oss-cad-suite:latest");
             using var strategy = new DockerExecutionStrategy(provider);
 
             var command = new ToolCommand
@@ -1276,12 +1285,13 @@ public sealed class DockerExecutionE2ETests : IDisposable
                 Executable = "nextpnr-ice40",
                 ToolName = "nextpnr-ice40",
                 WorkingDirectory = tempDir,
-                CommandArguments = BuildArgs("--json", "ice40_blink.json", "--package", "invalid_package_option"),
+                CommandArguments = BuildArgs("--hx1k", "--json", "ice40_blink.json", "--package", "invalid_package_option", "--pcf", "ice40_blink.pcf"),
                 OutputHandler = AcceptsNextpnrLine,
                 ErrorHandler = AcceptsNextpnrLine
             };
             var (success, output) = await strategy.ExecuteAsync(command);
             Assert.False(success, output);
+            Assert.Contains("Unsupported package 'invalid_package_option'", output, StringComparison.Ordinal);
         }
         finally { try { Directory.Delete(tempDir, true); } catch { } }
     }
@@ -1290,6 +1300,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
     public async Task F4_IcePack_MissingAsc_Boundary()
     {
         using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue("ContainerImage_icepack", "fentwums/oss-cad-suite:latest");
         using var strategy = new DockerExecutionStrategy(provider);
 
         var command = new ToolCommand
@@ -1301,6 +1312,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         };
         var (success, output) = await strategy.ExecuteAsync(command);
         Assert.False(success, output);
+        Assert.Contains("Failed to open input file", output, StringComparison.Ordinal);
     }
 
     [FactIfNoCI]
@@ -1313,6 +1325,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(tempDir, "bad.lpf"), "invalid constraints syntax;");
 
             using var provider = new E2ETestServiceProvider();
+            provider.SettingsService.SetSettingValue("ContainerImage_nextpnr-ecp5", "fentwums/oss-cad-suite:latest");
             using var strategy = new DockerExecutionStrategy(provider);
 
             var command = new ToolCommand
@@ -1326,6 +1339,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
             };
             var (success, output) = await strategy.ExecuteAsync(command);
             Assert.False(success, output);
+            Assert.Contains("IO 'led' is unconstrained in LPF", output, StringComparison.Ordinal);
         }
         finally { try { Directory.Delete(tempDir, true); } catch { } }
     }
@@ -1334,6 +1348,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
     public async Task F4_EcpPack_MissingConfig_Boundary()
     {
         using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue("ContainerImage_ecppack", "fentwums/oss-cad-suite:latest");
         using var strategy = new DockerExecutionStrategy(provider);
 
         var command = new ToolCommand
@@ -1345,6 +1360,7 @@ public sealed class DockerExecutionE2ETests : IDisposable
         };
         var (success, output) = await strategy.ExecuteAsync(command);
         Assert.False(success, output);
+        Assert.Contains("Failed to open input file", output, StringComparison.Ordinal);
     }
 
     [FactIfNoCI]
