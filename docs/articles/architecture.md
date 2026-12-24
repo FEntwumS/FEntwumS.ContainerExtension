@@ -67,7 +67,7 @@ graph TD
 | `Services/Docker/DockerImageManager` | Image list, pull of all images, prune, disk usage and removal for the dashboard |
 | `Services/Docker/DockerCommandBuilder` | Host-to-container path mapping, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
-| `Services/Docker/HostAccess` | The USB bus for the programmers, the check that a run asks for no other device or mount, and the variables such a run does not take |
+| `Services/Docker/HostAccess` | The USB bus for the programmers, the check that a run asks for no other device or mount and for no privileged container, and the variables that a run with such access does not take |
 | `Services/Docker/HostEngine` | Tells an engine that runs on this Linux machine from one in a virtual machine or on another machine |
 | `Services/Docker/UsbHost` | The groups that may open the USB device nodes, and whether this machine has a USB bus |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |

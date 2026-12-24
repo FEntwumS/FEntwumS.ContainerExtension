@@ -9,6 +9,8 @@ A programmer such as `openFPGALoader` writes the finished bitstream to a board o
 
 The setting is under **Extras > Settings > Binary Management > Container Engine** and is off by default. While it is on, a run of `openFPGALoader`, `iceprog`, `openocd`, `dfu-util`, `ujprog` or `fujprog` gets the folder `/dev/bus/usb` of the machine the engine runs on. The file name of the program decides, and every other tool gets nothing.
 
+OneWare Studio itself (1.0.48) starts only `openFPGALoader`; the other five get the access when another extension starts them. The toolchain image contains `fujprog` but no `ujprog`, which needs an image of its own.
+
 This is the whole USB bus of that machine, not the board alone, so a programmer can open every USB device there that you may open yourself. The container stays unprivileged and without capabilities, and it gets the project read-only as before. A changed setting applies to the next run.
 
 A project does not choose the program that gets the access: variables that decide which code runs, such as `PATH`, `LD_PRELOAD` or `BASH_ENV` in its `.env` file, are not passed on to such a run, and the output window names those left out. The exception is `openocd`: it runs any configuration script it finds in the project, not only `openocd.cfg`, and such a script can start other programs. Leave the setting off for a project you do not trust.
@@ -44,7 +46,7 @@ OrbStack passes USB devices to containers from release 2.2.0 on ([USB devices](h
 | Message | Meaning |
 | ------- | ------- |
 | `There is no USB bus where the container engine runs` | The machine or the virtual machine of the engine has no `/dev/bus/usb`. Attach the board there first |
-| `unable to open ftdi device: -3 (device not found)` | The programmer found no matching device. The board is not attached where the engine runs, it needs its own `-b` or `-c` option, or **USB Access for Programmers** is off |
+| `unable to open ftdi device: -3 (device not found)` | The programmer found no matching device. The board is not attached where the engine runs, it needs its own `-b` or `-c` option, or **USB Access for Programmers** is off. A rootful Podman in a virtual machine or on another machine ends here too when it has no USB bus, since it creates an empty `/dev/bus/usb` |
 | `unable to open ftdi device: -4 (usb_open() failed)` | The board is there, but your user may not open it. Check the udev rules and your groups |
 
 To check the access without OneWare Studio, run the programmer in a terminal the way the extension does. Put the options of your system in the place of `OPTIONS`:
