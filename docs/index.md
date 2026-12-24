@@ -11,6 +11,7 @@ Releases are archived at Zenodo under [https://doi.org/10.5281/zenodo.25451628](
 - [Getting Started](articles/getting-started.md): Installation, first run, first containerized build
 - [Configuration Guide](articles/configuration.md): All settings explained
 - [Program a Board from the Container](articles/program-a-board.md): USB access for programmers on Linux, macOS and Windows
+- [Graphical Tools on Linux](articles/graphical-tools.md): Windows of GTKWave and nextpnr from the container, by X11
 - [Telemetry & Troubleshooting](articles/telemetry.md): Debug execution issues, data protection
 - [Architecture Overview](articles/architecture.md): Internal design and component diagram
 - [Limitations and Threats to Validity](articles/limitations.md): Scope, known limits, emulation overhead

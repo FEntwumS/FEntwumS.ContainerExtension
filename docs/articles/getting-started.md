@@ -73,5 +73,6 @@ The Container Dashboard provides:
 
 - [Configuration Guide](configuration.md): Fine-tune all settings
 - [Program a Board from the Container](program-a-board.md): Give the programmers the USB bus
+- [Graphical Tools on Linux](graphical-tools.md): Open GTKWave and the nextpnr window from the container
 - [Telemetry & Troubleshooting](telemetry.md): Debug execution issues
 - [Architecture Overview](architecture.md): Understand the internal design

@@ -84,6 +84,33 @@ Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-21, these are:
   with `--device` and its other options in a form of its own.
 - `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
 
+## Windows of graphical tools
+
+**Display Access for Graphical Tools** passes the current X11 display to GTKWave, and to nextpnr with
+`--gui`, and to nothing else; [Graphical Tools on Linux](graphical-tools.md) describes its use. Its limits:
+
+- It works only on Linux and only with an engine that runs on the machine itself. Windows and macOS are not
+  covered, nor is Docker Desktop for Linux, whose engine runs in a virtual machine. There the tool keeps
+  its native execution strategy.
+- The setting removes the separation between the tool and your other X11 windows: any program with access
+  to X11 can read the keys typed into them. X11 has no narrower access to offer.
+- A GTKWave save file of the project can still start programs, which then have the same access.
+  The window of nextpnr also runs Python modules of the project folder, such as `rlcompleter.py`,
+  with that access.
+- Under Wayland the window opens through XWayland. A session without XWayland has no display to pass on.
+- No login cookie is passed on. An X server that admits programs by cookie alone has to be told once to
+  admit your user, as the guide describes.
+- A display that is reached by network is refused, including one that `ssh -X` forwards.
+- The container gets no access to the graphics card and shares no memory with the X server, so a view may
+  draw more slowly than natively.
+- On a system with SELinux, such as Fedora, the policy can deny a container the socket of the display. The
+  extension does not relax the policy, and `xhost` does not change it; the guide says how to find out.
+- With **Network Mode** set to `host`, which is not the default, a container shares the abstract Unix
+  sockets of the host. An X server that listens on such a socket too can then be reached by every tool,
+  with this setting on or off, if it admits your user.
+- No window has been opened on a Linux desktop this way yet. In the toolchain image, both programs reach
+  a stand-in for an X server through the mounted socket.
+
 ## Folders that a run creates for its outputs
 
 Most tools write only into folders that exist, so a run creates the missing folder of every path its

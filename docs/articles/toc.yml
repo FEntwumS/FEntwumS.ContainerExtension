@@ -4,6 +4,8 @@
   href: configuration.md
 - name: Program a Board from the Container
   href: program-a-board.md
+- name: Graphical Tools on Linux
+  href: graphical-tools.md
 - name: Telemetry & Troubleshooting
   href: telemetry.md
 - name: Architecture Overview
