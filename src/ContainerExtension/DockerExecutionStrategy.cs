@@ -91,6 +91,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     /// </summary>
     internal IHostRunFeedback HostFeedback { get; set; }
 
+    /// <summary>The machine whose USB bus and groups a programmer gets. Replaceable for tests.</summary>
+    internal UsbHost UsbHost { get; init; } = UsbHost.Current;
+
     internal async Task EnsureInitializedAsync(CancellationToken ct = default)
     {
         await _initTask.WaitAsync(ct).ConfigureAwait(false);
@@ -622,8 +625,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         {
             hints += $"\n  Hint: A host port conflict was detected. Please check if another container or service is using the same port, or configure a different host port mapping.";
         }
-        // The run's own message, or that of an engine whose machine has no such folder.
-        if (ex.Message.Contains(HostAccess.UsbBus, StringComparison.Ordinal))
+        if (HostAccess.IsUsbBusMissing(ex.Message))
         {
             hints += "\n  Hint: There is no USB bus where the container engine runs. Attach the board there first, on a Mac in OrbStack and on Windows with usbipd, or turn off USB Access for Programmers in the settings, under Binary Management > Container Engine.";
         }
@@ -1021,7 +1023,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           workspaceAccess,
           mount,
           outputFolders,
-          Services.Docker.DaemonEndpointValidator.SupplementaryGroups());
+          UsbHost.NodeGroups(),
+          message => HostFeedback.WriteNotice(message, Brushes.DarkOrange));
     }
 
     /// <summary>
@@ -1363,9 +1366,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             // Building the parameters also runs the bind check, before any output folder is created.
             var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
-            HostAccess.EnsureUsbBusExists(createParams.HostConfig,
-                engineRunsHere: OperatingSystem.IsLinux() && string.Equals(_daemonUri?.Scheme, "unix", StringComparison.OrdinalIgnoreCase),
-                Directory.Exists);
+            HostAccess.EnsureUsbBusExists(createParams.HostConfig, UsbHost, _daemonUri);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);

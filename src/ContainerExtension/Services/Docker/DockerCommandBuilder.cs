@@ -49,14 +49,18 @@ internal static class DockerCommandBuilder
     // Whether a tool gets the project writable is decided by its file name, never by the folders it lies in: every
     // tool of a toolchain that OneWare installed lies under a folder named Packages.
 
-    // The tools that write a bitstream to a board over USB.
-    private static readonly HashSet<string> Programmers = new(StringComparer.Ordinal)
+    // The programmers that open the USB device of a board.
+    private static readonly HashSet<string> UsbProgrammers = new(StringComparer.Ordinal)
     {
-        "openfpgaloader", "iceprog", "black-iceprog", "iceprogduino", "icesprog", "openocd", "dfu-util", "ujprog", "fujprog",
+        "openfpgaloader", "iceprog", "openocd", "dfu-util", "ujprog", "fujprog",
     };
 
-    // Programmers and the waveform viewer only read the project, whatever their flags mean.
-    private static readonly HashSet<string> ReadOnlyTools = new(Programmers, StringComparer.Ordinal) { "gtkwave" };
+    // Programmers and the waveform viewer only read the project, whatever their flags mean. black-iceprog and
+    // iceprogduino open a serial port and icesprog a HID device, so the USB bus would not help them.
+    private static readonly HashSet<string> ReadOnlyTools = new(UsbProgrammers, StringComparer.Ordinal)
+    {
+        "black-iceprog", "iceprogduino", "icesprog", "gtkwave",
+    };
 
     // Tools that write into the project without an output flag the argument scan recognizes: through a file argument
     // (prjoxide pack, vcd2fst, hex2bin), a flag of their own (icepll -f, icetime -j, ecpbram -g) or a work directory.
@@ -85,7 +89,7 @@ internal static class DockerCommandBuilder
     // Only the file name counts here, unlike for write access: it is the program that runs, whatever name it has in
     // OneWare.
     private static bool GetsUsbBus(string executable, ISettingsService? settingsService) =>
-        Programmers.Contains(ToolFileName(executable)) &&
+        UsbProgrammers.Contains(ToolFileName(executable)) &&
         settingsService.SafeGetSetting(ContainerExtensionModule.UsbAccessSetting, false);
 
     private static bool IsWritingTool(string name) =>
@@ -197,7 +201,8 @@ internal static class DockerCommandBuilder
       bool? workspaceWritable = null,
       ContainerMount? mount = null,
       OutputFolders? runFolders = null,
-      IReadOnlyList<string>? hostGroups = null)
+      IReadOnlyList<string>? usbGroups = null,
+      Action<string>? notice = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
         ArgumentNullException.ThrowIfNull(command);
@@ -567,7 +572,7 @@ internal static class DockerCommandBuilder
         var usbBus = GetsUsbBus(executable, settingsService);
         if (usbBus)
         {
-            HostAccess.GrantUsbBus(createParams.HostConfig, isRootless, HostAccess.UsbGroups(OperatingSystem.IsLinux(), hostGroups));
+            HostAccess.GrantUsbBus(createParams.HostConfig, isRootless, usbGroups ?? []);
             sdkLog(command, $"[Docker SDK] USB Access for Programmers is on: '{executable}' gets {HostAccess.UsbBus}.");
         }
 
@@ -605,6 +610,11 @@ internal static class DockerCommandBuilder
             {
                 envList.Add($"{kvp.Key}={kvp.Value}");
             }
+        }
+
+        if (usbBus && HostAccess.RemoveCodeVariables(envList) is { Count: > 0 } removed)
+        {
+            notice?.Invoke($"[Docker SDK] Not passed to '{executable}', which has USB access: {string.Join(", ", removed)}. These variables could make other code run in its place.");
         }
 
         if (!envList.Any(e => e.StartsWith("HOME=", StringComparison.Ordinal)))

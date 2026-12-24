@@ -5,7 +5,8 @@ namespace ContainerExtension.Services.Docker;
 /// <summary>
 /// What a run may get of the host besides the project. There is one kind, the USB bus, which a programmer gets while
 /// the setting USB Access for Programmers is on; <see cref="EnsureNothingElse"/> refuses any other device or mount. The
-/// container stays unprivileged and without capabilities.
+/// container stays unprivileged and without capabilities, and <see cref="RemoveCodeVariables"/> keeps the project from
+/// choosing the program that gets the access.
 /// </summary>
 internal static class HostAccess
 {
@@ -15,7 +16,12 @@ internal static class HostAccess
     // the USB devices (USB_DEVICE_MAJOR in include/linux/usb.h).
     internal const string UsbDeviceRule = "c 189:* rw";
 
-    private const string RootGroup = "0";
+    // The variables that decide which code runs, in place of the tool or before it: where the shell looks for a program
+    // (PATH, CDPATH), what the dynamic loader and the C library load (LD_PRELOAD, GCONV_PATH), and what the shell or
+    // the interpreter of a wrapper script runs first, such as the wrappers of the OSS CAD Suite, which are bash scripts
+    // (BASH_ENV, exported functions such as BASH_FUNC_dirname%%, SHELLOPTS with PS4, PYTHONPATH).
+    private static readonly string[] CodeVariables = ["PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH"];
+    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL"];
 
     /// <summary>
     /// Adds the USB bus to the request. The folder is mounted rather than each device handed over, since a board that
@@ -25,28 +31,36 @@ internal static class HostAccess
     /// </summary>
     internal static void GrantUsbBus(HostConfig hostConfig, bool isRootless, IReadOnlyList<string> groups)
     {
-        hostConfig.Mounts = new List<Mount> { new() { Type = "bind", Source = UsbBus, Target = UsbBus } };
+        hostConfig.Mounts = [.. hostConfig.Mounts ?? [], new Mount { Type = "bind", Source = UsbBus, Target = UsbBus }];
         if (isRootless)
         {
             // A rootless engine sets no device rules, and Podman refuses a run that names one. Its container runs as
             // the host user, whose other groups do not exist inside.
             return;
         }
-        hostConfig.DeviceCgroupRules = new List<string> { UsbDeviceRule };
+        hostConfig.DeviceCgroupRules = [.. hostConfig.DeviceCgroupRules ?? [], UsbDeviceRule];
         if (groups.Count > 0)
         {
-            hostConfig.GroupAdd = groups.ToList();
+            hostConfig.GroupAdd = [.. hostConfig.GroupAdd ?? [], .. groups];
         }
     }
 
     /// <summary>
-    /// The groups through which a run opens the nodes. The container has the uid and the primary group of the host user
-    /// alone, but on Linux a udev rule often gives a board to a group such as plugdev, so the user's other groups go
-    /// along. Elsewhere the engine runs in a virtual machine, where no udev rule of the user applies and the nodes
-    /// belong to root, in OrbStack with the mode 0660, so the run joins the group root.
+    /// Removes from the variables of a run with host access those that decide which code runs, and returns their names.
+    /// The project's <c>.env</c> file could otherwise put a program of the project in the place of the tool.
     /// </summary>
-    internal static IReadOnlyList<string> UsbGroups(bool hostIsLinux, IReadOnlyList<string>? hostGroups) =>
-        hostIsLinux ? hostGroups ?? [] : [RootGroup];
+    internal static IReadOnlyList<string> RemoveCodeVariables(List<string> environment)
+    {
+        var removed = environment.Select(NameOf).Where(DecidesWhichCodeRuns).Distinct(StringComparer.Ordinal).ToList();
+        environment.RemoveAll(variable => DecidesWhichCodeRuns(NameOf(variable)));
+        return removed;
+    }
+
+    private static string NameOf(string variable) => variable.Split('=', 2)[0];
+
+    private static bool DecidesWhichCodeRuns(string name) =>
+        CodeVariables.Contains(name, StringComparer.Ordinal) ||
+        Array.Exists(CodeVariablePrefixes, prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
     /// <summary>
     /// Throws <see cref="DockerExecutionException"/> when the request asks for a device, a device rule or a mount other
@@ -65,16 +79,24 @@ internal static class HostAccess
     }
 
     /// <summary>
-    /// Fails a run that gets the USB bus when this machine has none, before an image is pulled for it. An engine that
-    /// runs elsewhere, such as in a virtual machine, answers for its own folder when the container is created.
+    /// Fails a run that gets the USB bus when this machine has none, before an image is pulled for it.
     /// </summary>
-    internal static void EnsureUsbBusExists(HostConfig hostConfig, bool engineRunsHere, Func<string, bool> folderExists)
+    internal static void EnsureUsbBusExists(HostConfig hostConfig, UsbHost host, Uri? daemon)
     {
-        if (engineRunsHere && (hostConfig.Mounts ?? []).Any(IsUsbBus) && !folderExists(UsbBus))
+        if ((hostConfig.Mounts ?? []).Any(IsUsbBus) && host.LacksUsbBus(daemon))
         {
-            throw new DockerExecutionException($"USB Access for Programmers is on, but this machine has no {UsbBus}.");
+            throw new DockerExecutionException($"USB Access for Programmers is on, but {UsbBus} does not exist on this machine.");
         }
     }
+
+    /// <summary>
+    /// Whether a failure says that the USB bus is missing: the message of <see cref="EnsureUsbBusExists"/>, or that of
+    /// Docker or Podman about the source of a mount. Any other failure can name the folder too.
+    /// </summary>
+    internal static bool IsUsbBusMissing(string message) =>
+        message.Contains($"{UsbBus} does not exist", StringComparison.Ordinal) ||
+        message.Contains($"does not exist: {UsbBus}", StringComparison.Ordinal) ||
+        message.Contains($"{UsbBus}: no such file or directory", StringComparison.Ordinal);
 
     private static bool IsUsbBus(Mount mount) =>
         string.Equals(mount.Type, "bind", StringComparison.Ordinal) &&

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using OneWare.Essentials.Models;
@@ -10,7 +12,8 @@ namespace ContainerExtension.UnitTests;
 
 /// <summary>
 /// What a run gets of the host besides the project: the USB bus, for the programmers alone and only while USB Access
-/// for Programmers is on, and no other device or mount. Joins the telemetry collection because the strategy tests
+/// for Programmers is on, and no other device or mount; and that the project does not choose the program that gets it.
+/// Joins the telemetry collection because the strategy tests
 /// construct a <see cref="DockerExecutionStrategy"/>, whose background initialization touches the process-global
 /// telemetry sink.
 /// </summary>
@@ -19,11 +22,14 @@ public sealed class HostAccessTests : IDisposable
 {
     private const string UsbBus = "/dev/bus/usb";
     private const string UsbRule = "c 189:* rw";
-    private readonly string _telemetryDir = Path.Combine(Path.GetTempPath(), "OneWareTests_HostAccess", Guid.NewGuid().ToString("N"));
+    private static readonly string[] UserGroups = ["46", "998"];
+    // A short name, since the path of a Unix socket holds at most about a hundred characters.
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "usb" + Guid.NewGuid().ToString("N")[..8]);
 
     public HostAccessTests()
     {
-        ContainerTelemetry.InitializeTestEnvironment(_telemetryDir);
+        Directory.CreateDirectory(_folder);
+        ContainerTelemetry.InitializeTestEnvironment(Path.Combine(_folder, "telemetry"));
     }
 
     public void Dispose()
@@ -31,19 +37,16 @@ public sealed class HostAccessTests : IDisposable
         try
         {
             ContainerTelemetry.Shutdown();
-            if (Directory.Exists(_telemetryDir))
-            {
-                Directory.Delete(_telemetryDir, true);
-            }
+            Directory.Delete(_folder, true);
         }
         catch { /* best effort */ }
     }
 
-    private static ToolCommand Command(string executable, string? toolName = null) => new()
+    private ToolCommand Command(string executable, string? toolName = null) => new()
     {
         Executable = executable,
         ToolName = toolName ?? DockerCommandBuilder.ToolFileName(executable),
-        WorkingDirectory = Path.GetTempPath(),
+        WorkingDirectory = _folder,
         CommandArguments = [new TestCommandArgument("-b"), new TestCommandArgument("icebreaker")]
     };
 
@@ -54,9 +57,10 @@ public sealed class HostAccessTests : IDisposable
         return settings;
     }
 
-    private static CreateContainerParameters Request(ToolCommand command, MockSettingsService settings, bool isRootless = false) =>
+    private static CreateContainerParameters Request(
+        ToolCommand command, MockSettingsService settings, bool isRootless = false, Action<string>? notice = null) =>
         DockerCommandBuilder.BuildContainerParameters("img", command, settings, "1000", "1000", (_, _) => { },
-            isRootless: isRootless, hostGroups: ["46", "998"]);
+            isRootless: isRootless, usbGroups: UserGroups, notice: notice);
 
     private static void AssertGetsNothingOfTheHost(CreateContainerParameters request)
     {
@@ -72,9 +76,6 @@ public sealed class HostAccessTests : IDisposable
     [Theory]
     [InlineData("openFPGALoader")]
     [InlineData("iceprog")]
-    [InlineData("black-iceprog")]
-    [InlineData("iceprogduino")]
-    [InlineData("icesprog")]
     [InlineData("openocd")]
     [InlineData("dfu-util")]
     [InlineData("ujprog")]
@@ -88,6 +89,7 @@ public sealed class HostAccessTests : IDisposable
         var mount = Assert.Single(request.HostConfig.Mounts ?? []);
         Assert.Equal(("bind", UsbBus, UsbBus), (mount.Type, mount.Source, mount.Target));
         Assert.Equal([UsbRule], request.HostConfig.DeviceCgroupRules);
+        Assert.Equal(UserGroups, request.HostConfig.GroupAdd);
         // The rest of the run is as without it: unprivileged, without capabilities, the project read-only.
         Assert.False(request.HostConfig.Privileged);
         Assert.Equal(["ALL"], request.HostConfig.CapDrop);
@@ -116,11 +118,90 @@ public sealed class HostAccessTests : IDisposable
     [InlineData("nextpnr-ice40", null)]
     [InlineData("icepack", null)]
     [InlineData("some-unknown-tool", null)]
+    // A name that only contains that of a programmer.
+    [InlineData("my-openfpgaloader", null)]
+    [InlineData("openFPGALoader.sh", null)]
+    [InlineData("openocd-wrapper", null)]
     [InlineData("/opt/openFPGALoader/yosys", null)]
     [InlineData("yosys", "openFPGALoader")]
     public void OtherTool_NeverGetsTheUsbBus(string executable, string? toolName)
     {
         AssertGetsNothingOfTheHost(Request(Command(executable, toolName), UsbAccess(on: true)));
+    }
+
+    // These open a serial port or a HID device, which the USB bus does not hold.
+    [Theory]
+    [InlineData("iceprogduino")]
+    [InlineData("black-iceprog")]
+    [InlineData("icesprog")]
+    public void ProgrammerWithoutUsbDevice_GetsNothing_AndStaysReadOnly(string executable)
+    {
+        var request = Request(Command(executable), UsbAccess(on: true));
+
+        AssertGetsNothingOfTheHost(request);
+        Assert.All(request.HostConfig.Binds, bind => Assert.EndsWith(":ro", bind, StringComparison.Ordinal));
+    }
+
+    // With it, the project could have a program of its own run in the place of the programmer, or before it.
+    [Theory]
+    [InlineData("PATH")]
+    [InlineData("CDPATH")]
+    [InlineData("ENV")]
+    [InlineData("PS4")]
+    [InlineData("SHELLOPTS")]
+    [InlineData("GCONV_PATH")]
+    [InlineData("LD_PRELOAD")]
+    [InlineData("LD_LIBRARY_PATH")]
+    [InlineData("LD_AUDIT")]
+    [InlineData("BASH_ENV")]
+    [InlineData("BASHOPTS")]
+    [InlineData("BASH_FUNC_dirname%%")]
+    [InlineData("PYTHONPATH")]
+    [InlineData("PERL5OPT")]
+    [InlineData("TCLLIBPATH")]
+    public void VariableThatChoosesTheCode_IsNotPassedToARunWithUsbAccess(string name)
+    {
+        File.WriteAllText(Path.Combine(_folder, ".env"), $"{name}=/workspace/x\nLIBUSB_DEBUG=4\n");
+        var notices = new List<string>();
+
+        var programmer = Request(Command("openFPGALoader"), UsbAccess(on: true), notice: notices.Add);
+
+        Assert.Equal(["LIBUSB_DEBUG=4", "HOME=/tmp"], programmer.Env);
+        Assert.Contains($": {name}.", Assert.Single(notices), StringComparison.Ordinal);
+        Assert.DoesNotContain("/workspace/x", notices[0], StringComparison.Ordinal);
+
+        // Without the access, every variable reaches the tool as before.
+        var expected = new[] { $"{name}=/workspace/x", "LIBUSB_DEBUG=4", "HOME=/tmp" };
+        Assert.Equal(expected, Request(Command("openFPGALoader"), UsbAccess(on: false), notice: notices.Add).Env);
+        Assert.Equal(expected, Request(Command("yosys"), UsbAccess(on: true), notice: notices.Add).Env);
+        Assert.Single(notices);
+    }
+
+    [Fact]
+    public void VariableOfTheCallThatChoosesTheCode_IsNotPassedEither()
+    {
+        var command = new ToolCommand
+        {
+            Executable = "openFPGALoader",
+            ToolName = "openFPGALoader",
+            WorkingDirectory = _folder,
+            CommandArguments = [],
+            EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal) { ["LD_PRELOAD"] = "/workspace/x.so", ["LDFLAGS"] = "-lm" },
+        };
+
+        Assert.Equal(["LDFLAGS=-lm", "HOME=/tmp"], Request(command, UsbAccess(on: true)).Env);
+    }
+
+    [Fact]
+    public void SecondGrant_KeepsWhatTheRunHas()
+    {
+        var hostConfig = new HostConfig { Mounts = [MountOf("/first")], DeviceCgroupRules = ["c 1:1 r"], GroupAdd = ["7"] };
+
+        HostAccess.GrantUsbBus(hostConfig, isRootless: false, UserGroups);
+
+        Assert.Equal(["/first", UsbBus], hostConfig.Mounts.Select(mount => mount.Source));
+        Assert.Equal(["c 1:1 r", UsbRule], hostConfig.DeviceCgroupRules);
+        Assert.Equal(["7", .. UserGroups], hostConfig.GroupAdd);
     }
 
     [Fact]
@@ -133,21 +214,22 @@ public sealed class HostAccessTests : IDisposable
         Assert.Empty(request.HostConfig.GroupAdd ?? []);
     }
 
+    private static UsbHost Host(bool isLinux, bool hasUsbBus = true) => new(isLinux, () => UserGroups, folder => hasUsbBus && folder == UsbBus);
+
     [Fact]
     public void UsbNodes_AreOpenedWithTheGroupsOfTheUser_OrOfTheVirtualMachine()
     {
-        Assert.Equal(["46", "998"], HostAccess.UsbGroups(hostIsLinux: true, ["46", "998"]));
-        Assert.Empty(HostAccess.UsbGroups(hostIsLinux: true, null));
-        Assert.Equal(["0"], HostAccess.UsbGroups(hostIsLinux: false, ["46", "998"]));
-
-        var request = Request(Command("openFPGALoader"), UsbAccess(on: true));
-        Assert.Equal(OperatingSystem.IsLinux() ? ["46", "998"] : ["0"], request.HostConfig.GroupAdd ?? []);
+        Assert.Equal(UserGroups, Host(isLinux: true).NodeGroups());
+        Assert.Equal(["0"], Host(isLinux: false).NodeGroups());
+        Assert.Equal(OperatingSystem.IsLinux(), UsbHost.Current.IsLinux);
+        Assert.True(UsbHost.Current.FolderExists(_folder));
+        Assert.False(UsbHost.Current.FolderExists(Path.Combine(_folder, "missing")));
     }
 
     [Fact]
     public async Task SupplementaryGroups_AreThoseOfTheUser()
     {
-        var groups = DaemonEndpointValidator.SupplementaryGroups();
+        var groups = UsbHost.Current.UserGroups();
         if (OperatingSystem.IsWindows())
         {
             Assert.Empty(groups);
@@ -232,24 +314,22 @@ public sealed class HostAccessTests : IDisposable
         Assert.Throws<DockerExecutionException>(() => BindValidator.ValidateBinds(new List<string> { $"{path}:{path}" }));
     }
 
-    [Fact]
-    public void MissingUsbBus_FailsTheRunThatGetsIt_WhereTheEngineRunsHere()
+    [Theory]
+    [InlineData(true, "unix:///var/run/docker.sock", false, true)]
+    [InlineData(true, "unix:///var/run/docker.sock", true, false)]
+    // An engine on another machine, or in a virtual machine, answers for its own folder.
+    [InlineData(true, "tcp://192.0.2.1:2376", false, false)]
+    [InlineData(false, "unix:///var/run/docker.sock", false, false)]
+    public void UsbBus_IsLookedForWhereTheEngineRunsHere(bool isLinux, string daemon, bool hasUsbBus, bool lacks)
     {
-        var programmer = Request(Command("openFPGALoader"), UsbAccess(on: true)).HostConfig;
-        var yosys = Request(Command("yosys"), UsbAccess(on: true)).HostConfig;
-
-        var error = Assert.Throws<DockerExecutionException>(() => HostAccess.EnsureUsbBusExists(programmer, engineRunsHere: true, _ => false));
-        Assert.Contains("USB Access for Programmers is on", error.Message, StringComparison.Ordinal);
-        Assert.Contains(UsbBus, error.Message, StringComparison.Ordinal);
-        Assert.Null(Record.Exception(() => HostAccess.EnsureUsbBusExists(programmer, engineRunsHere: true, folder => folder == UsbBus)));
-        Assert.Null(Record.Exception(() => HostAccess.EnsureUsbBusExists(programmer, engineRunsHere: false, _ => false)));
-        Assert.Null(Record.Exception(() => HostAccess.EnsureUsbBusExists(yosys, engineRunsHere: true, _ => false)));
+        Assert.Equal(lacks, Host(isLinux, hasUsbBus).LacksUsbBus(new Uri(daemon)));
     }
 
-    // The run's own message and that of an engine, here of Docker, whose machine has no such folder.
+    // The run's own message and those of Docker and Podman about the source of a mount.
     [Theory]
-    [InlineData("USB Access for Programmers is on, but this machine has no /dev/bus/usb.")]
+    [InlineData("USB Access for Programmers is on, but /dev/bus/usb does not exist on this machine.")]
     [InlineData("invalid mount config for type \"bind\": bind source path does not exist: /dev/bus/usb")]
+    [InlineData("statfs /dev/bus/usb: no such file or directory")]
     public void FailureHints_MissingUsbBus_NamesTheSettingAndWhatToAttach(string message)
     {
         var hints = DockerExecutionStrategy.FailureHints(new DockerExecutionException(message), "img");
@@ -257,6 +337,15 @@ public sealed class HostAccessTests : IDisposable
         Assert.Contains("turn off USB Access for Programmers in the settings", hints, StringComparison.Ordinal);
         Assert.Contains("OrbStack", hints, StringComparison.Ordinal);
         Assert.Contains("usbipd", hints, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("OCI permission denied: crun: cannot setup mount /dev/bus/usb: Permission denied")]
+    [InlineData("error mounting \"/dev/bus/usb\" to rootfs at \"/dev/bus/usb\": operation not permitted")]
+    [InlineData("The tool's arguments name 1 path(s) that the container cannot reach: '/dev/bus/usb/001/002'.")]
+    public void FailureHints_OtherFailureThatNamesTheUsbBus_DoesNotCallItMissing(string message)
+    {
+        Assert.DoesNotContain("no USB bus", DockerExecutionStrategy.FailureHints(new DockerExecutionException(message), "img"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -298,6 +387,15 @@ public sealed class HostAccessTests : IDisposable
         public object? GetService(Type serviceType) => serviceType == typeof(ISettingsService) ? settings : null;
     }
 
+    // A strategy whose engine is a stand-in, reached at the given address.
+    private static DockerExecutionStrategy StrategyFor(E2ETestServiceProvider provider, string daemon, bool on, UsbHost? host = null)
+    {
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, daemon);
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.UsbAccessSetting, on);
+        return new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback(), UsbHost = host ?? UsbHost.Current };
+    }
+
     // The request as the engine receives it, written to the test output.
     [Theory]
     [InlineData("openFPGALoader", true, true)]
@@ -312,10 +410,7 @@ public sealed class HostAccessTests : IDisposable
         daemon.OnImageInspect = () => { };
         daemon.OnContainerCreate = body => request = body;
         using var provider = new E2ETestServiceProvider();
-        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
-        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
-        provider.SettingsService.SetSettingValue(ContainerExtensionModule.UsbAccessSetting, on);
-        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on);
 
         await strategy.ExecuteAsync(Command(tool), TestContext.Current.CancellationToken);
 
@@ -326,5 +421,100 @@ public sealed class HostAccessTests : IDisposable
         Assert.Equal(expected, request.Contains($"\"Source\":\"{UsbBus}\"", StringComparison.Ordinal));
         Assert.Equal(expected, request.Contains($"\"DeviceCgroupRules\":[\"{UsbRule}\"]", StringComparison.Ordinal));
         Assert.Equal(expected, request.Contains(UsbBus, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, "\"GroupAdd\":[\"46\",\"998\"]")]
+    [InlineData(false, "\"GroupAdd\":[\"0\"]")]
+    public async Task EngineRequest_CarriesTheGroupsOfTheHost_AndTheOutputNamesWhatIsLeftOut(bool isLinux, string groups)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        var request = "";
+        daemon.OnImageInspect = () => { };
+        daemon.OnContainerCreate = body => request = body;
+        await File.WriteAllTextAsync(Path.Combine(_folder, ".env"), "PATH=/workspace/bin\nBASH_ENV=/workspace/hook.sh\n", TestContext.Current.CancellationToken);
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on: true, Host(isLinux));
+
+        await strategy.ExecuteAsync(Command("openFPGALoader"), TestContext.Current.CancellationToken);
+
+        Assert.Contains(groups, request, StringComparison.Ordinal);
+        Assert.Contains("\"Env\":[\"HOME=/tmp\"]", request, StringComparison.Ordinal);
+        var notice = Assert.Single(((RecordingRunFeedback)strategy.HostFeedback).Notices, notice => notice.Line.Contains("Not passed", StringComparison.Ordinal));
+        Assert.Contains("PATH, BASH_ENV.", notice.Line, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("openFPGALoader", false, true)]
+    [InlineData("openFPGALoader", true, false)]
+    [InlineData("yosys", false, false)]
+    public async Task MissingUsbBus_FailsTheRunThatGetsIt_BeforeTheEngineIsAsked(string tool, bool hasUsbBus, bool fails)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The engine of this machine is behind a Unix socket, which it is not on Windows.");
+        }
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        var path = Path.Combine(_folder, "d.sock");
+        using var socket = new UnixSocketOfTheDaemon(path, port);
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = StrategyFor(provider, $"unix://{path}", on: true, Host(isLinux: true, hasUsbBus));
+
+        var (success, output) = await strategy.ExecuteAsync(Command(tool), TestContext.Current.CancellationToken);
+
+        Assert.False(success);
+        Assert.Equal(fails, output == $"USB Access for Programmers is on, but {UsbBus} does not exist on this machine.");
+        Assert.Equal(!fails, daemon.Paths.Any(request => request.Contains("/containers/create", StringComparison.Ordinal)));
+    }
+
+    // Puts a Unix socket in front of the stand-in daemon, as the socket of an engine on this machine.
+    private sealed class UnixSocketOfTheDaemon : IDisposable
+    {
+        private readonly Socket _socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        private readonly int _port;
+
+        public UnixSocketOfTheDaemon(string path, int port)
+        {
+            _port = port;
+            _socket.Bind(new UnixDomainSocketEndPoint(path));
+            _socket.Listen();
+            _ = AcceptAsync();
+        }
+
+        private async Task AcceptAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    _ = ForwardAsync(await _socket.AcceptAsync());
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // The test is over.
+            }
+        }
+
+        private async Task ForwardAsync(Socket connection)
+        {
+            try
+            {
+                await using var client = new NetworkStream(connection, ownsSocket: true);
+                using var daemon = new TcpClient();
+                await daemon.ConnectAsync(IPAddress.Loopback, _port);
+                var stream = daemon.GetStream();
+                await Task.WhenAny(client.CopyToAsync(stream), stream.CopyToAsync(client));
+            }
+            catch (Exception ex) when (ex is IOException or SocketException)
+            {
+                // One of the two sides is gone.
+            }
+        }
+
+        public void Dispose() => _socket.Dispose();
     }
 }
