@@ -321,16 +321,17 @@ public static partial class RegistryClient
         return true;
     }
 
-    private static async Task<HttpResponseMessage> SendWithRetryAsync(HttpRequestMessage request, CancellationToken ct)
+    // HttpClient refuses a message it has already sent, so createRequest gives every attempt a new one.
+    private static async Task<HttpResponseMessage> SendWithRetryAsync(Func<HttpRequestMessage> createRequest, CancellationToken ct)
     {
         int maxAttempts = 3;
         int delayMs = 1000;
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            using var reqClone = await CloneHttpRequestMessageAsync(request).ConfigureAwait(false);
+            using var request = createRequest();
             try
             {
-                var response = await CappedHttpResponse.SendAsync(HttpClient, reqClone, ct).ConfigureAwait(false);
+                var response = await CappedHttpResponse.SendAsync(HttpClient, request, ct).ConfigureAwait(false);
                 if (attempt < maxAttempts)
                 {
                     if (response.StatusCode == (System.Net.HttpStatusCode)429)
@@ -378,31 +379,11 @@ public static partial class RegistryClient
         throw new RegistryConnectionException("HTTP request failed after maximum retry attempts.");
     }
 
-    private static async Task<HttpRequestMessage> CloneHttpRequestMessageAsync(HttpRequestMessage req)
-    {
-        var clone = new HttpRequestMessage(req.Method, req.RequestUri);
-        clone.Version = req.Version;
-        foreach (var header in req.Headers)
+    private static HttpRequestMessage CreateJsonRequest(string url, AuthenticationHeaderValue? authorization = null)
+        => new(HttpMethod.Get, url)
         {
-            clone.Headers.TryAddWithoutValidation(header.Key, header.Value);
-        }
-        foreach (var prop in req.Options)
-        {
-            clone.Options.Set(new HttpRequestOptionsKey<object?>(prop.Key), prop.Value);
-        }
-        if (req.Content != null)
-        {
-            var ms = new MemoryStream();
-            await req.Content.CopyToAsync(ms).ConfigureAwait(false);
-            ms.Position = 0;
-            clone.Content = new StreamContent(ms);
-            foreach (var header in req.Content.Headers)
-            {
-                clone.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
-        return clone;
-    }
+            Headers = { Accept = { new MediaTypeWithQualityHeaderValue("application/json") }, Authorization = authorization },
+        };
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (List<string> tags, long cacheTimeTicks)> TagsCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -697,9 +678,7 @@ public static partial class RegistryClient
         var encodedNs = Uri.EscapeDataString(nsLower);
         var encodedRepo = Uri.EscapeDataString(repoLower);
         var url = $"https://hub.docker.com/v2/repositories/{encodedNs}/{encodedRepo}/tags?page_size=20&ordering=last_updated";
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        using var response = await SendWithRetryAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await SendWithRetryAsync(() => CreateJsonRequest(url), cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var contentType = response.Content.Headers.ContentType?.MediaType;
@@ -745,12 +724,11 @@ public static partial class RegistryClient
         var scopeRepoEscaped = string.IsNullOrEmpty(escapedNs) ? escapedRepo : $"{escapedNs}/{escapedRepo}";
 
         var tokenUrl = $"https://ghcr.io/token?scope=repository:{scopeRepoEscaped}:pull";
-        using var tokenReq = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
 
         using var tokenTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         tokenTimeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
 
-        using var tokenResponse = await SendWithRetryAsync(tokenReq, tokenTimeoutCts.Token).ConfigureAwait(false);
+        using var tokenResponse = await SendWithRetryAsync(() => new HttpRequestMessage(HttpMethod.Get, tokenUrl), tokenTimeoutCts.Token).ConfigureAwait(false);
         tokenResponse.EnsureSuccessStatusCode();
 
         var tokenContentType = tokenResponse.Content.Headers.ContentType?.MediaType;
@@ -799,11 +777,9 @@ public static partial class RegistryClient
             token = sb.ToString();
         }
 
-        using var tagsReq = new HttpRequestMessage(HttpMethod.Get, $"https://ghcr.io/v2/{scopeRepoEscaped}/tags/list");
-        tagsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        tagsReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-        using var tagsResponse = await SendWithRetryAsync(tagsReq, cancellationToken).ConfigureAwait(false);
+        var tagsUrl = $"https://ghcr.io/v2/{scopeRepoEscaped}/tags/list";
+        using var tagsResponse = await SendWithRetryAsync(
+            () => CreateJsonRequest(tagsUrl, new AuthenticationHeaderValue("Bearer", token)), cancellationToken).ConfigureAwait(false);
         tagsResponse.EnsureSuccessStatusCode();
 
         var tagsContentType = tagsResponse.Content.Headers.ContentType?.MediaType;
@@ -876,7 +852,8 @@ public static partial class RegistryClient
                             var authVal = authProp.GetString();
                             if (!string.IsNullOrEmpty(authVal))
                             {
-                                return "Basic " + authVal;
+                                // A space or tab around the stored value would reach the registry, which may refuse it.
+                                return "Basic " + authVal.Trim(' ', '\t');
                             }
                         }
                     }
@@ -901,14 +878,16 @@ public static partial class RegistryClient
         }
         var scopeRepo = string.IsNullOrEmpty(ns) ? repo : $"{ns}/{repo}";
         var url = $"{scheme}://{registryHost}/v2/{scopeRepo}/tags/list";
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         var authHeader = GetDockerAuthHeader(registryHost);
-        if (authHeader != null)
+        using var response = await SendWithRetryAsync(() =>
         {
-            request.Headers.TryAddWithoutValidation("Authorization", authHeader);
-        }
-        using var response = await SendWithRetryAsync(request, cancellationToken).ConfigureAwait(false);
+            var request = CreateJsonRequest(url);
+            if (authHeader != null)
+            {
+                request.Headers.TryAddWithoutValidation("Authorization", authHeader);
+            }
+            return request;
+        }, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
             var authHeaderVal = response.Headers.WwwAuthenticate.FirstOrDefault();
@@ -952,16 +931,18 @@ public static partial class RegistryClient
                             tokenUrl += $"{separator}scope={Uri.EscapeDataString(scope)}";
                         }
 
-                        using var tokenReq = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
                         var realmHostIsRegistry =
                             string.Equals(realmUri.Host, registryHost, StringComparison.OrdinalIgnoreCase) ||
                             registryHost.StartsWith(realmUri.Host + ":", StringComparison.OrdinalIgnoreCase);
-                        if (authHeader != null && realmHostIsRegistry)
+                        using var tokenResponse = await SendWithRetryAsync(() =>
                         {
-                            tokenReq.Headers.TryAddWithoutValidation("Authorization", authHeader);
-                        }
-
-                        using var tokenResponse = await SendWithRetryAsync(tokenReq, cancellationToken).ConfigureAwait(false);
+                            var tokenReq = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
+                            if (authHeader != null && realmHostIsRegistry)
+                            {
+                                tokenReq.Headers.TryAddWithoutValidation("Authorization", authHeader);
+                            }
+                            return tokenReq;
+                        }, cancellationToken).ConfigureAwait(false);
                         if (tokenResponse.IsSuccessStatusCode)
                         {
                             using var tokenStream = await ReadCappedAsync(tokenResponse, cancellationToken).ConfigureAwait(false);
@@ -969,10 +950,8 @@ public static partial class RegistryClient
                             var tokenVal = tokenRes?.Token ?? tokenRes?.AccessToken;
                             if (!string.IsNullOrEmpty(tokenVal))
                             {
-                                using var retryRequest = new HttpRequestMessage(HttpMethod.Get, url);
-                                retryRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-                                retryRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenVal);
-                                using var retryResponse = await SendWithRetryAsync(retryRequest, cancellationToken).ConfigureAwait(false);
+                                using var retryResponse = await SendWithRetryAsync(
+                                    () => CreateJsonRequest(url, new AuthenticationHeaderValue("Bearer", tokenVal)), cancellationToken).ConfigureAwait(false);
                                 if (retryResponse.IsSuccessStatusCode)
                                 {
                                     using var retryStream = await ReadCappedAsync(retryResponse, cancellationToken).ConfigureAwait(false);

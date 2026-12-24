@@ -52,8 +52,11 @@ public sealed class RegistryRetryTests : IDisposable
         Assert.Equal(requests[0], requests[1]);
     }
 
-    [Fact]
-    public async Task FetchTagsAsync_SendsTheStoredCredential_WithEveryAttempt()
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]                        // Around the credential in the file, as JSON writes it.
+    [InlineData("\\t")]
+    public async Task FetchTagsAsync_SendsTheStoredCredential_WithEveryAttempt(string padding)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not take the home folder from the environment.");
         // The value is a synthetic credential, "user:password" in Base64.
@@ -67,7 +70,7 @@ public sealed class RegistryRetryTests : IDisposable
             var (tags, requests) = await FetchAsync(
                 port => File.WriteAllText(
                     Path.Combine(_dir, ".docker", "config.json"),
-                    $$"""{ "auths": { "127.0.0.1:{{port}}": { "auth": "{{credential}}" } } }"""),
+                    $$"""{ "auths": { "127.0.0.1:{{port}}": { "auth": "{{padding}}{{credential}}{{padding}}" } } }"""),
                 "503 Service Unavailable", "200 OK");
 
             Assert.Equal(["1.0"], tags);
