@@ -82,9 +82,6 @@ internal static class HostAccess
         }
     }
 
-    /// <summary>Whether the request holds the USB bus.</summary>
-    internal static bool HasUsbBus(HostConfig hostConfig) => (hostConfig.Mounts ?? []).Any(IsUsbBus);
-
     /// <summary>
     /// Fails a run that gets the USB bus when this machine has none, before an image is pulled for it. Only for an engine
     /// on this machine: any other answers for its own folder when the container is created.

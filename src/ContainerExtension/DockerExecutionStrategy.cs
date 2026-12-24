@@ -1013,7 +1013,28 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     private async Task<string?> ReasonEngineIsElsewhereAsync(CancellationToken ct) =>
         HostEngine.ReasonElsewhere(_daemonUri, await ConnectionProvider.GetSystemInfoAsync(ct).ConfigureAwait(false));
 
-    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders)
+    // The groups that open the device nodes of the USB bus, for a run that gets the bus, else null. The engine is asked
+    // before the run is built, since it alone knows whether it is rootless. An engine that has never answered, which
+    // would count as one with root, and a machine without a bus fail the run before an output folder is created.
+    private async Task<IReadOnlyList<string>?> ResolveUsbGroupsAsync(string executable, CancellationToken ct)
+    {
+        if (!Services.Docker.DockerCommandBuilder.GetsUsbBus(executable, _settingsService))
+        {
+            return null;
+        }
+        var reasonElsewhere = await ReasonEngineIsElsewhereAsync(ct).ConfigureAwait(false);
+        if (ConnectionProvider.CachedSystemInfo == null)
+        {
+            throw new DockerExecutionException("USB Access for Programmers is on, but the container engine did not say in time whether it is rootless, which decides how it hands over the USB bus. Run the tool again.");
+        }
+        if (reasonElsewhere == null)
+        {
+            HostAccess.EnsureUsbBusExists(UsbHost);
+        }
+        return UsbHost.NodeGroups();
+    }
+
+    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders, IReadOnlyList<string>? usbGroups)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
         double? remoteCpuCores = sysInfo?.NCPU;
@@ -1030,7 +1051,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           workspaceAccess,
           mount,
           outputFolders,
-          UsbHost.NodeGroups(),
+          usbGroups,
           message => HostFeedback.WriteNotice(message, Brushes.DarkOrange));
     }
 
@@ -1118,7 +1139,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             return (false, reason);
         }
 
-        var executable = (command.Executable ?? command.ToolName ?? string.Empty).Trim('\r', '\n', ' ', '\t');
+        // An empty path counts like none, as when the request is built.
+        var executable = ((string.IsNullOrWhiteSpace(command.Executable) ? command.ToolName : command.Executable) ?? string.Empty).Trim('\r', '\n', ' ', '\t');
         executable = Services.Docker.DockerCommandBuilder.HealEscapedPaths(executable);
 
         if (!string.IsNullOrEmpty(executable))
@@ -1371,12 +1393,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Resolved image: {image} ({imageSource})", RankInfo);
 
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
+            var usbGroups = await ResolveUsbGroupsAsync(executable, ct).ConfigureAwait(false);
             // Building the parameters also runs the bind check, before any output folder is created.
-            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
-            if (HostAccess.HasUsbBus(createParams.HostConfig) && await ReasonEngineIsElsewhereAsync(ct).ConfigureAwait(false) == null)
-            {
-                HostAccess.EnsureUsbBusExists(UsbHost);
-            }
+            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders, usbGroups);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);

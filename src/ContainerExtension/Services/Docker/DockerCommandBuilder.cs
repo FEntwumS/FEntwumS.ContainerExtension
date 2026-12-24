@@ -86,9 +86,11 @@ internal static class DockerCommandBuilder
         return name.EndsWith(".exe", StringComparison.Ordinal) ? name[..^4] : name;
     }
 
-    // Only the file name counts here, unlike for write access: it is the program that runs, whatever name it has in
-    // OneWare.
-    private static bool GetsUsbBus(string executable, ISettingsService? settingsService) =>
+    /// <summary>
+    /// Whether a run gets the USB bus. Only the file name of <paramref name="executable"/> counts here, unlike for write
+    /// access: it is the program that runs, whatever name it has in OneWare.
+    /// </summary>
+    internal static bool GetsUsbBus(string executable, ISettingsService? settingsService) =>
         UsbProgrammers.Contains(ToolFileName(executable)) &&
         settingsService.SafeGetSetting(ContainerExtensionModule.UsbAccessSetting, false);
 
@@ -569,10 +571,10 @@ internal static class DockerCommandBuilder
             }
         };
 
-        var usbBus = GetsUsbBus(executable, settingsService);
-        if (usbBus)
+        // The caller hands over groups, if only an empty list, for a run that gets the USB bus and for no other.
+        if (usbGroups != null)
         {
-            HostAccess.GrantUsbBus(createParams.HostConfig, isRootless, usbGroups ?? []);
+            HostAccess.GrantUsbBus(createParams.HostConfig, isRootless, usbGroups);
             sdkLog(command, $"[Docker SDK] USB Access for Programmers is on: '{executable}' gets {HostAccess.UsbBus}.");
         }
 
@@ -612,7 +614,7 @@ internal static class DockerCommandBuilder
             }
         }
 
-        if (usbBus && HostAccess.RemoveCodeVariables(envList) is { Count: > 0 } removed)
+        if (usbGroups != null && HostAccess.RemoveCodeVariables(envList) is { Count: > 0 } removed)
         {
             notice?.Invoke($"[Docker SDK] Not passed to '{executable}', which has USB access: {string.Join(", ", removed)}. These variables could make other code run in its place.");
         }
@@ -702,12 +704,7 @@ internal static class DockerCommandBuilder
         createParams.Labels ??= new Dictionary<string, string>(StringComparer.Ordinal);
         createParams.Labels[ContainerExtensionModule.ContainerOwnerLabel] = "true";
 
-        // The bind check is the last check of the run; it rewrites each host path to its canonical form and rejects a
-        // bind of a blocked host folder, also one reached through a symbolic link such as a working directory that is
-        // a link into /etc.
-        BindValidator.ValidateBinds(createParams.HostConfig.Binds);
-        EnsureBindsStayInTheProject(createParams.HostConfig.Binds, mount);
-        HostAccess.EnsureNothingElse(createParams.HostConfig, usbBus);
+        CheckRequest(createParams.HostConfig, mount, usbBus: usbGroups != null);
 
         // Every check of the run has passed; only now are the output folders created.
         foreach (var (folder, stays) in outputFolders)
@@ -730,6 +727,18 @@ internal static class DockerCommandBuilder
         }
 
         return createParams;
+    }
+
+    /// <summary>
+    /// The last checks of a run, on the finished request. The bind check rewrites each host path to its canonical form
+    /// and rejects a bind of a blocked host folder, also one reached through a symbolic link such as a working directory
+    /// that is a link into /etc.
+    /// </summary>
+    internal static void CheckRequest(HostConfig hostConfig, ContainerMount mount, bool usbBus)
+    {
+        BindValidator.ValidateBinds(hostConfig.Binds);
+        EnsureBindsStayInTheProject(hostConfig.Binds, mount);
+        HostAccess.EnsureNothingElse(hostConfig, usbBus);
     }
 
     // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in

@@ -43,12 +43,12 @@ public sealed class HostAccessTests : IDisposable
         catch { /* best effort */ }
     }
 
-    private ToolCommand Command(string executable, string? toolName = null) => new()
+    private ToolCommand Command(string executable, string? toolName = null, string argument = "icebreaker") => new()
     {
         Executable = executable,
         ToolName = toolName ?? DockerCommandBuilder.ToolFileName(executable),
         WorkingDirectory = _folder,
-        CommandArguments = [new TestCommandArgument("-b"), new TestCommandArgument("icebreaker")]
+        CommandArguments = [new TestCommandArgument("-b"), new TestCommandArgument(argument)]
     };
 
     private static MockSettingsService UsbAccess(bool on)
@@ -61,7 +61,7 @@ public sealed class HostAccessTests : IDisposable
     private static CreateContainerParameters Request(
         ToolCommand command, MockSettingsService settings, bool isRootless = false, Action<string>? notice = null) =>
         DockerCommandBuilder.BuildContainerParameters("img", command, settings, "1000", "1000", (_, _) => { },
-            isRootless: isRootless, usbGroups: UserGroups, notice: notice);
+            isRootless: isRootless, usbGroups: DockerCommandBuilder.GetsUsbBus(command.Executable!, settings) ? UserGroups : null, notice: notice);
 
     private static void AssertGetsNothingOfTheHost(CreateContainerParameters request)
     {
@@ -294,6 +294,25 @@ public sealed class HostAccessTests : IDisposable
     }
 
     [Theory]
+    [InlineData("bind", "/workspace")]
+    [InlineData("volume", UsbBus)]
+    public void HostAccess_UsbBusMountedInAnotherWay_IsRefused(string type, string target) =>
+        Assert.Throws<DockerExecutionException>(() => HostAccess.EnsureNothingElse(new HostConfig { Mounts = [new Mount { Type = type, Source = UsbBus, Target = target }] }, usbBus: true));
+
+    // The checks that a run passes last see the finished request.
+    [Fact]
+    public void FinishedRequest_WithAnythingElseOfTheHost_IsRefused()
+    {
+        var mount = DockerCommandBuilder.ResolveMount(_folder);
+        var request = Request(Command("openFPGALoader"), UsbAccess(on: true)).HostConfig;
+
+        Assert.Null(Record.Exception(() => DockerCommandBuilder.CheckRequest(request, mount, usbBus: true)));
+        Assert.Throws<DockerExecutionException>(() => DockerCommandBuilder.CheckRequest(request, mount, usbBus: false));
+        request.Mounts.Add(MountOf("/dev/sda"));
+        Assert.Throws<DockerExecutionException>(() => DockerCommandBuilder.CheckRequest(request, mount, usbBus: true));
+    }
+
+    [Theory]
     [InlineData("b 8:* rw")]
     [InlineData("a *:* rwm")]
     [InlineData("c 1:1 rw")]
@@ -403,21 +422,26 @@ public sealed class HostAccessTests : IDisposable
 
     // The request as the engine receives it, written to the test output.
     [Theory]
-    [InlineData("openFPGALoader", true, true)]
-    [InlineData("openFPGALoader", false, false)]
-    [InlineData("yosys", true, false)]
-    [InlineData("yosys", false, false)]
-    public async Task EngineRequest_NamesTheUsbBus_ForAProgrammerAloneAndOnlyWhenOn(string tool, bool on, bool expected)
+    [InlineData("openFPGALoader", "openFPGALoader", true, true)]
+    // Without a path, the name of the tool is the program.
+    [InlineData("", "openFPGALoader", true, true)]
+    [InlineData("  ", "openFPGALoader", true, true)]
+    [InlineData("openFPGALoader", "openFPGALoader", false, false)]
+    [InlineData("yosys", "yosys", true, false)]
+    [InlineData("yosys", "yosys", false, false)]
+    public async Task EngineRequest_NamesTheUsbBus_ForAProgrammerAloneAndOnlyWhenOn(string executable, string tool, bool on, bool expected)
     {
         var port = DockerDaemonDouble.FreePort();
         using var daemon = DockerDaemonDouble.Start(port, "1.47");
         var request = "";
+        daemon.SystemInfo = "{}";
         daemon.OnImageInspect = () => { };
         daemon.OnContainerCreate = body => request = body;
         using var provider = new E2ETestServiceProvider();
-        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on);
+        var groupsRead = 0;
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on, Host(isLinux: true) with { UserGroups = () => { groupsRead++; return UserGroups; } });
 
-        await strategy.ExecuteAsync(Command(tool), TestContext.Current.CancellationToken);
+        await strategy.ExecuteAsync(Command(executable, tool), TestContext.Current.CancellationToken);
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{tool}, USB Access for Programmers {(on ? "on" : "off")}:\n{request}\n{strategy.LastRawDockerRunCommand}");
         Assert.Contains($"\"{tool}\"", request, StringComparison.Ordinal);
@@ -426,6 +450,58 @@ public sealed class HostAccessTests : IDisposable
         Assert.Equal(expected, request.Contains($"\"Source\":\"{UsbBus}\"", StringComparison.Ordinal));
         Assert.Equal(expected, request.Contains($"\"DeviceCgroupRules\":[\"{UsbRule}\"]", StringComparison.Ordinal));
         Assert.Equal(expected, request.Contains(UsbBus, StringComparison.Ordinal));
+        // A run without the bus neither reads the user's groups nor asks the engine what it is.
+        Assert.Equal(expected ? 1 : 0, groupsRead);
+        Assert.Equal(expected, daemon.Paths.Any(path => path.EndsWith("/info", StringComparison.Ordinal)));
+        Assert.Equal(on ? "On" : "Off", strategy.GetActiveSettingsSummary()[ContainerExtensionModule.SettingsKeyUsbAccess]);
+    }
+
+    // Only the engine knows that it is rootless, and nothing has asked it before the first run of a session.
+    [Fact]
+    public async Task RootlessEngine_GetsTheFolderAlone_InTheFirstRun()
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        var request = "";
+        daemon.SystemInfo = "{\"SecurityOptions\":[\"name=seccomp,profile=default\",\"name=rootless\"]}";
+        daemon.OnImageInspect = () => { };
+        daemon.OnContainerCreate = body => request = body;
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on: true, Host(isLinux: true));
+
+        await strategy.ExecuteAsync(Command("openFPGALoader"), TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"Source\":\"{UsbBus}\"", request, StringComparison.Ordinal);
+        Assert.DoesNotContain(UsbRule, request, StringComparison.Ordinal);
+        Assert.DoesNotContain($"\"{UserGroups[0]}\"", request, StringComparison.Ordinal);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Contains("\"User\":\"0:0\"", request, StringComparison.Ordinal);
+        }
+    }
+
+    // Counted as one with root, a rootless engine would get the device rule, which it refuses.
+    [Fact]
+    public async Task EngineThatDoesNotSayWhetherItIsRootless_FailsTheRunWithAMessage_UntilItSaysSo()
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on: true, Host(isLinux: true));
+        async Task<(string Output, bool AsksForAContainer)> RunAsync()
+        {
+            var (_, output) = await strategy.ExecuteAsync(Command("openFPGALoader", argument: "-Dname=out/top.bin"), TestContext.Current.CancellationToken);
+            return (output, daemon.Paths.Any(path => path.Contains("/containers/create", StringComparison.Ordinal)));
+        }
+
+        var unanswered = await RunAsync();
+        Assert.Contains("did not say in time whether it is rootless", unanswered.Output, StringComparison.Ordinal);
+        Assert.False(unanswered.AsksForAContainer);
+        Assert.False(Directory.Exists(Path.Combine(_folder, "out")));
+
+        daemon.SystemInfo = "{}";
+        Assert.True((await RunAsync()).AsksForAContainer);
     }
 
     [Theory]
@@ -436,6 +512,7 @@ public sealed class HostAccessTests : IDisposable
         var port = DockerDaemonDouble.FreePort();
         using var daemon = DockerDaemonDouble.Start(port, "1.47");
         var request = "";
+        daemon.SystemInfo = "{}";
         daemon.OnImageInspect = () => { };
         daemon.OnContainerCreate = body => request = body;
         await File.WriteAllTextAsync(Path.Combine(_folder, ".env"), "PATH=/workspace/bin\nBASH_ENV=/workspace/hook.sh\n", TestContext.Current.CancellationToken);
@@ -471,11 +548,13 @@ public sealed class HostAccessTests : IDisposable
         using var provider = new E2ETestServiceProvider();
         using var strategy = StrategyFor(provider, $"unix://{path}", on: true, Host(isLinux: true, hasUsbBus));
 
-        var (success, output) = await strategy.ExecuteAsync(Command(tool), TestContext.Current.CancellationToken);
+        var (success, output) = await strategy.ExecuteAsync(Command(tool, argument: "-Dname=out/top.bin"), TestContext.Current.CancellationToken);
 
         Assert.False(success);
         Assert.Equal(fails, output == $"USB Access for Programmers is on, but {UsbBus} does not exist on this machine.");
         Assert.Equal(!fails, daemon.Paths.Any(request => request.Contains("/containers/create", StringComparison.Ordinal)));
+        // A refused run leaves no output folder; the folder in the value of a definition stays after any other.
+        Assert.Equal(!fails, Directory.Exists(Path.Combine(_folder, "out")));
     }
 
     // Puts a Unix socket in front of the stand-in daemon, as the socket of an engine on this machine.
