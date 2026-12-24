@@ -28,8 +28,9 @@ internal static class HostAccess
     /// <summary>
     /// Adds the USB bus to the request. The folder is mounted rather than each device handed over, since a board that
     /// reconnects while it is programmed comes back as a new node, and a mounted node keeps the owner, the group and
-    /// the access list that the host's udev rules gave it. A mount of the type bind fails when the folder is missing,
-    /// where a bind in the form source:target would create it.
+    /// the access list that the host's udev rules gave it. Docker fails a mount of the type bind when the folder is
+    /// missing, where it would create the folder for a bind in the form source:target. Podman creates it for both, if it
+    /// may, and the programmer then finds an empty bus.
     /// </summary>
     internal static void GrantUsbBus(HostConfig hostConfig, bool isRootless, IReadOnlyList<string> groups)
     {
@@ -103,7 +104,8 @@ internal static class HostAccess
     internal static bool IsUsbBusMissing(string message) =>
         message.Contains($"{UsbBus} does not exist", StringComparison.Ordinal) ||
         message.Contains($"does not exist: {UsbBus}", StringComparison.Ordinal) ||
-        message.Contains($"{UsbBus}: no such file or directory", StringComparison.Ordinal);
+        message.Contains($"{UsbBus}: no such file or directory", StringComparison.Ordinal) ||
+        message.Contains($"mountpoint for volume {UsbBus}", StringComparison.Ordinal);
 
     private static bool IsUsbBus(Mount mount) =>
         string.Equals(mount.Type, "bind", StringComparison.Ordinal) &&

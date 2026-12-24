@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -43,12 +44,14 @@ public sealed class HostAccessTests : IDisposable
         catch { /* best effort */ }
     }
 
-    private ToolCommand Command(string executable, string? toolName = null, string argument = "icebreaker") => new()
+    private ToolCommand Command(string executable, string? toolName = null, string argument = "icebreaker", Func<string, bool>? outputHandler = null, Func<string, bool>? errorHandler = null) => new()
     {
         Executable = executable,
         ToolName = toolName ?? DockerCommandBuilder.ToolFileName(executable),
         WorkingDirectory = _folder,
-        CommandArguments = [new TestCommandArgument("-b"), new TestCommandArgument(argument)]
+        CommandArguments = [new TestCommandArgument("-b"), new TestCommandArgument(argument)],
+        OutputHandler = outputHandler,
+        ErrorHandler = errorHandler,
     };
 
     private static MockSettingsService UsbAccess(bool on)
@@ -355,6 +358,7 @@ public sealed class HostAccessTests : IDisposable
     [InlineData("USB Access for Programmers is on, but /dev/bus/usb does not exist on this machine.")]
     [InlineData("invalid mount config for type \"bind\": bind source path does not exist: /dev/bus/usb")]
     [InlineData("statfs /dev/bus/usb: no such file or directory")]
+    [InlineData("make cli opts(): making volume mountpoint for volume /dev/bus/usb: mkdir /dev/bus: permission denied")]
     public void FailureHints_MissingUsbBus_NamesTheSettingAndWhatToAttach(string message)
     {
         var hints = DockerExecutionStrategy.FailureHints(new DockerExecutionException(message), "img");
@@ -362,6 +366,7 @@ public sealed class HostAccessTests : IDisposable
         Assert.Contains("turn off USB Access for Programmers in the settings", hints, StringComparison.Ordinal);
         Assert.Contains("OrbStack", hints, StringComparison.Ordinal);
         Assert.Contains("usbipd", hints, StringComparison.Ordinal);
+        Assert.DoesNotContain("'docker' group", hints, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -405,6 +410,8 @@ public sealed class HostAccessTests : IDisposable
         var setting = Assert.IsType<CheckBoxSetting>(settings.Registered[ContainerExtensionModule.UsbAccessSetting]);
         Assert.Equal("USB Access for Programmers", setting.Title);
         Assert.Equal(false, setting.Value);
+        // The text names the programmers from the list that decides.
+        Assert.StartsWith("Gives openFPGALoader, iceprog, openocd, dfu-util, ujprog, fujprog, and no other tool, the USB devices", setting.HoverDescription, StringComparison.Ordinal);
     }
 
     private sealed class SettingsOnlyProvider(ISettingsService settings) : IServiceProvider
@@ -529,8 +536,39 @@ public sealed class HostAccessTests : IDisposable
 
         Assert.Contains(groups, request, StringComparison.Ordinal);
         Assert.Contains("\"Env\":[\"HOME=/tmp\"]", request, StringComparison.Ordinal);
-        var notice = Assert.Single(((RecordingRunFeedback)strategy.HostFeedback).Notices, notice => notice.Line.Contains("Not passed", StringComparison.Ordinal));
-        Assert.Contains("PATH, BASH_ENV.", notice.Line, StringComparison.Ordinal);
+        var notice = Assert.Single(((RecordingRunFeedback)strategy.HostFeedback).Output, line => line.Contains("Not passed", StringComparison.Ordinal));
+        Assert.Contains("PATH, BASH_ENV.", notice, StringComparison.Ordinal);
+    }
+
+    // Like any other line of a run in the background, the one about the variables is for the caller, not for the host. A
+    // caller that set the error handler alone gets it there.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackgroundRun_NamesWhatIsLeftOutToItsCaller_AndWritesNothingToTheHost(bool hasOutputHandler)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.SystemInfo = "{}";
+        daemon.OnImageInspect = () => { };
+        await File.WriteAllTextAsync(Path.Combine(_folder, ".env"), "PATH=/workspace/bin\n", TestContext.Current.CancellationToken);
+        using var provider = new E2ETestServiceProvider();
+        using var strategy = StrategyFor(provider, $"http://127.0.0.1:{port}", on: true, Host(isLinux: true));
+        var lines = new ConcurrentQueue<string>();
+        bool Hear(string line)
+        {
+            lines.Enqueue(line);
+            return true;
+        }
+
+        var handle = strategy.StartProcess(hasOutputHandler ? Command("openocd", outputHandler: Hear) : Command("openocd", errorHandler: Hear));
+        while (strategy.IsProcessRunning(handle))
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Empty(((RecordingRunFeedback)strategy.HostFeedback).Notices);
+        Assert.Contains(lines, line => line.Contains("Not passed to 'openocd'", StringComparison.Ordinal));
     }
 
     [Theory]

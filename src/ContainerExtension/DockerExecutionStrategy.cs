@@ -616,10 +616,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         {
             hints += $"\n  Hint: The image '{image}' is not published for the processor of this machine. In the settings, under Binary Management > Container Engine, set Image Platform to a platform it is published for, on a Mac with an Apple chip usually linux/amd64, and run the tool again.";
         }
-        if (ex.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
+        // Podman without root names a permission too when there is no USB bus, since it may not create the folder.
+        var usbBusMissing = HostAccess.IsUsbBusMissing(ex.Message);
+        if (!usbBusMissing &&
+            (ex.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
             (!refusedPull && ex.Message.Contains("access denied", StringComparison.OrdinalIgnoreCase)) ||
             ex is UnauthorizedAccessException ||
-            (ex is System.Net.Sockets.SocketException sex && (sex.SocketErrorCode == System.Net.Sockets.SocketError.AccessDenied || sex.NativeErrorCode == 13)))
+            (ex is System.Net.Sockets.SocketException sex && (sex.SocketErrorCode == System.Net.Sockets.SocketError.AccessDenied || sex.NativeErrorCode == 13))))
         {
             hints += $"\n  Hint: A permission error was encountered. Ensure the current user has read/write permissions to the Docker socket, or add the user to the 'docker' group.";
         }
@@ -628,7 +631,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         {
             hints += $"\n  Hint: A host port conflict was detected. Please check if another container or service is using the same port, or configure a different host port mapping.";
         }
-        if (HostAccess.IsUsbBusMissing(ex.Message))
+        if (usbBusMissing)
         {
             hints += "\n  Hint: There is no USB bus where the container engine runs. Attach the board there first, on a Mac in OrbStack and on Windows with usbipd, or turn off USB Access for Programmers in the settings, under Binary Management > Container Engine.";
         }
@@ -1052,7 +1055,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           mount,
           outputFolders,
           usbGroups,
-          message => HostFeedback.WriteNotice(message, Brushes.DarkOrange));
+          message => SafeInvoke(() => (command.OutputHandler ?? command.ErrorHandler)?.Invoke(message)));
     }
 
     /// <summary>

@@ -49,15 +49,12 @@ internal static class DockerCommandBuilder
     // Whether a tool gets the project writable is decided by its file name, never by the folders it lies in: every
     // tool of a toolchain that OneWare installed lies under a folder named Packages.
 
-    // The programmers that open the USB device of a board.
-    private static readonly HashSet<string> UsbProgrammers = new(StringComparer.Ordinal)
-    {
-        "openfpgaloader", "iceprog", "openocd", "dfu-util", "ujprog", "fujprog",
-    };
+    /// <summary>The programmers that open the USB device of a board, as the settings name them.</summary>
+    internal static readonly string[] UsbProgrammers = ["openFPGALoader", "iceprog", "openocd", "dfu-util", "ujprog", "fujprog"];
 
     // Programmers and the waveform viewer only read the project, whatever their flags mean. black-iceprog and
     // iceprogduino open a serial port and icesprog a HID device, so the USB bus would not help them.
-    private static readonly HashSet<string> ReadOnlyTools = new(UsbProgrammers, StringComparer.Ordinal)
+    private static readonly HashSet<string> ReadOnlyTools = new(UsbProgrammers, StringComparer.OrdinalIgnoreCase)
     {
         "black-iceprog", "iceprogduino", "icesprog", "gtkwave",
     };
@@ -91,7 +88,7 @@ internal static class DockerCommandBuilder
     /// access: it is the program that runs, whatever name it has in OneWare.
     /// </summary>
     internal static bool GetsUsbBus(string executable, ISettingsService? settingsService) =>
-        UsbProgrammers.Contains(ToolFileName(executable)) &&
+        UsbProgrammers.Contains(ToolFileName(executable), StringComparer.OrdinalIgnoreCase) &&
         settingsService.SafeGetSetting(ContainerExtensionModule.UsbAccessSetting, false);
 
     private static bool IsWritingTool(string name) =>
