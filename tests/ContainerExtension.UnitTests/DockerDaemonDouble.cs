@@ -48,12 +48,18 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action<string>? OnContainerCreate { get; set; }
 
     /// <summary>
-    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with 0 before the
-    /// answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
+    /// When true, the double creates and starts containers. Each prints <see cref="Output"/> and has exited with
+    /// <see cref="ExitCode"/> before the answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
     /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404. Each has an anonymous volume,
     /// as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
+
+    /// <summary>What each container prints to stdout.</summary>
+    public string Output { get; set; } = "done\n";
+
+    /// <summary>The exit code of each container.</summary>
+    public int ExitCode { get; set; }
 
     /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
     public string? SystemInfo { get; set; }
@@ -176,10 +182,11 @@ internal sealed class DockerDaemonDouble : IDisposable
         {
             case "attach":
                 // One frame of the multiplexed stream: 1 for stdout, three zeros, the length in four bytes, the text.
+                var text = Encoding.UTF8.GetBytes(Output);
                 return
                 [
                     .. "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n"u8,
-                    1, 0, 0, 0, 0, 0, 0, 5, .. "done\n"u8,
+                    1, 0, 0, 0, 0, 0, (byte)(text.Length >> 8), (byte)text.Length, .. text,
                 ];
             case "start":
                 if (autoRemove)
@@ -191,7 +198,7 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
-                return JsonAnswer("200 OK", "{\"StatusCode\":0}");
+                return JsonAnswer("200 OK", $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
                 return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
             case "DELETE":

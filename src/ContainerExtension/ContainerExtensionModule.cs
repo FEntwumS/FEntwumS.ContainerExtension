@@ -56,6 +56,12 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
     public const string DaemonSocketSetting = "ContainerExtension_DaemonSocket";
     public const string TimeoutSetting = "ContainerExtension_Timeout";
     public const string NetworkModeSetting = "ContainerExtension_NetworkMode";
+    /// <summary>
+    /// Setting key that controls whether the tools that open a window, and no other tool, get the X11 display of a Linux host.
+    /// </summary>
+    public const string DisplayAccessSetting = "ContainerExtension_DisplayAccess";
+    // Named in every message about the setting, so that a user finds it in the settings.
+    public const string DisplayAccessSettingTitle = "Display Access for Graphical Tools";
     public const string PullPolicySetting = "ContainerExtension_PullPolicy";
     public const string ExtraFlagsSetting = "ContainerExtension_ExtraFlags";
     public const string DashboardRefreshSetting = "ContainerExtension_DashboardRefresh";
@@ -108,6 +114,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
     public const string SettingsKeyCpu = "CPU";
     public const string SettingsKeyTimeout = "Timeout";
     public const string SettingsKeyNetwork = "Network";
+    public const string SettingsKeyDisplayAccess = "Display Access";
     public const string SettingsKeyAutoRemove = "Auto-Remove";
     public const string SettingsKeyLogLevel = "Log Level";
     public const string SettingsKeyTimestamps = "Timestamps";
@@ -216,6 +223,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
 
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, TimeoutSetting, new SliderSetting("Execution Timeout (0 = no timeout)", 0, 0, 480, 5));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, NetworkModeSetting, new ComboBoxSetting("Network Mode", "bridge", ["bridge", "host", "none"]));
+        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DisplayAccessSetting, new CheckBoxSetting(DisplayAccessSettingTitle, false) { HoverDescription = "Linux only, with an engine that runs on the machine itself. Lets GTKWave, and nextpnr with --gui, open their windows from the container; no other tool gets the display. While it is on, such a tool can read the keys typed into other X11 windows. Turn it on only for images and projects you trust." });
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, AutoRemoveSetting, new CheckBoxSetting("Auto-Remove Containers", true));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, UsbAccessSetting, new CheckBoxSetting("USB Access for Programmers", false) { HoverDescription = $"Gives {string.Join(", ", DockerCommandBuilder.UsbProgrammers)}, and no other tool, the USB devices of the machine the engine runs on. The guide Program a Board from the Container says what each system needs." });
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, LogLevelSetting, new ComboBoxSetting("Log Level", "Errors Only", ["Off", "Errors Only", "Info", "Verbose"]));

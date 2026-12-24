@@ -240,7 +240,7 @@ internal static class DockerRunCommandFormatter
         }
         foreach (var mount in host?.Mounts ?? [])
         {
-            AppendOption(sb, "--mount", $"type={mount.Type},source={mount.Source},target={mount.Target}", sh);
+            AppendOption(sb, "--mount", $"type={mount.Type},source={mount.Source},target={mount.Target}{(mount.ReadOnly ? ",readonly" : "")}", sh);
         }
         foreach (var rule in host?.DeviceCgroupRules ?? [])
         {

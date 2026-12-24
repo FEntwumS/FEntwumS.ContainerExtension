@@ -91,6 +91,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     /// </summary>
     internal IHostRunFeedback HostFeedback { get; set; }
 
+    /// <summary>The X11 display that graphical tools get while the setting for it is on. Replaceable for tests.</summary>
+    internal HostDisplay Display { get; init; } = new();
+
     /// <summary>Whether the engine runs on this machine, so that it can hand out what lives in its kernel. Replaceable for tests.</summary>
     internal HostEngine HostEngine { get; init; } = new();
 
@@ -260,6 +263,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             [ContainerExtensionModule.SettingsKeyCpu] = _settingsService.SafeGetSetting(ContainerExtensionModule.CpuLimitSetting, 0.0) is var c && c > 0 ? string.Create(CultureInfo.InvariantCulture, $"{c:0.#} cores") : "No limit",
             [ContainerExtensionModule.SettingsKeyTimeout] = _settingsService.SafeGetSetting(ContainerExtensionModule.TimeoutSetting, 0.0) is var t && t > 0 ? $"{t:N0} min" : "None",
             [ContainerExtensionModule.SettingsKeyNetwork] = _settingsService.SafeGetSetting(ContainerExtensionModule.NetworkModeSetting, "bridge"),
+            [ContainerExtensionModule.SettingsKeyDisplayAccess] = _settingsService.SafeGetSetting(ContainerExtensionModule.DisplayAccessSetting, false) ? "On" : "Off",
             [ContainerExtensionModule.SettingsKeyAutoRemove] = _settingsService.SafeGetSetting(ContainerExtensionModule.AutoRemoveSetting, true) ? "On" : "Off",
             [ContainerExtensionModule.SettingsKeyLogLevel] = _settingsService.SafeGetSetting(ContainerExtensionModule.LogLevelSetting, "Errors Only"),
             [ContainerExtensionModule.SettingsKeyTimestamps] = _settingsService.SafeGetSetting(ContainerExtensionModule.ShowTimestampsSetting, true) ? "On" : "Off",
@@ -1037,7 +1041,27 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return UsbHost.NodeGroups();
     }
 
-    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders, IReadOnlyList<string>? usbGroups)
+    // The display for a run that opens a window while the setting is on, else null. Where the setting has no effect, the
+    // run goes on without a display, as with the setting off, and the output window says why.
+    private async Task<DisplaySocket?> ResolveDisplayAsync(ToolCommand command, CancellationToken ct)
+    {
+        if (!HostDisplay.IsWantedBy(command, _settingsService))
+        {
+            return null;
+        }
+        if (await ReasonEngineIsElsewhereAsync(ct).ConfigureAwait(false) is { } reason)
+        {
+            HostFeedback.WriteNotice($"[Docker SDK] {ContainerExtensionModule.DisplayAccessSettingTitle} has no effect here: {reason}.", Brushes.DarkOrange);
+            return null;
+        }
+        return await Display.ResolveAsync(Services.Docker.DaemonEndpointValidator.CachedUid, ct).ConfigureAwait(false);
+    }
+
+    // OneWare starts GTKWave in the background and without handlers, so why no window opens would show nowhere.
+    private bool IsUnheardGraphicalRun(ToolCommand command) =>
+        command.ErrorHandler == null && HostDisplay.IsWantedBy(command, _settingsService);
+
+    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders, IReadOnlyList<string>? usbGroups, DisplaySocket? display)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
         double? remoteCpuCores = sysInfo?.NCPU;
@@ -1055,7 +1079,19 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           mount,
           outputFolders,
           usbGroups,
-          message => SafeInvoke(() => (command.OutputHandler ?? command.ErrorHandler)?.Invoke(message)));
+          message =>
+          {
+              // A graphical tool in the background has no handler that could show the line.
+              if (IsUnheardGraphicalRun(command))
+              {
+                  HostFeedback.WriteNotice(message, Brushes.DarkOrange);
+              }
+              else
+              {
+                  SafeInvoke(() => (command.OutputHandler ?? command.ErrorHandler)?.Invoke(message));
+              }
+          },
+          display);
     }
 
     /// <summary>
@@ -1390,6 +1426,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 await Services.Docker.DaemonEndpointValidator.EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
             }
 
+            var display = await ResolveDisplayAsync(command, ct).ConfigureAwait(false);
+
             _console.SdkLog(command, $"[Docker SDK] Resolving image for tool '{executable}'...", RankInfo);
             (image, var imageSource) = ResolveImage(command);
 
@@ -1398,7 +1436,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             var usbGroups = await ResolveUsbGroupsAsync(executable, ct).ConfigureAwait(false);
             // Building the parameters also runs the bind check, before any output folder is created.
-            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders, usbGroups);
+            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders, usbGroups, display);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);
@@ -1414,6 +1452,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             // Building the parameters refuses a run without a mount, so the mount is known here.
             Services.Docker.DockerCommandBuilder.RecheckBinds(createParams,
                 mount ?? throw new InvalidOperationException("The run was built without a mount."));
+            if (display != null)
+            {
+                await HostDisplay.EnsureUsableAsync(display, Services.Docker.DaemonEndpointValidator.CachedUid, ct).ConfigureAwait(false);
+            }
 
             try
             {
@@ -1451,6 +1493,16 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 return (false, result.output);
             }
 
+            if (display != null && HostDisplay.HintFor(result.output) is { } hint)
+            {
+                SafeInvoke(() => HostFeedback.WriteError(hint));
+            }
+            else if (exitCode != 0 && IsUnheardGraphicalRun(command))
+            {
+                var lastLines = result.output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(10);
+                SafeInvoke(() => HostFeedback.WriteError(string.Join('\n', lastLines.Prepend(RunReport.ExitedWith(command, exitCode)))));
+            }
+
             _console.SdkLog(command, $"[Docker SDK] Container finished. Exit code: {exitCode}", RankInfo);
             outcome?.RecordExit(exitCode);
             return (exitCode == 0, result.output);
@@ -1476,6 +1528,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             errorMessage = ScrubUserPaths(ex.Message);
             var namedPipe = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
             var err = ScrubUserPaths($"[Docker SDK Error] {ex.GetType().Name}: {ex.Message}") + FailureHints(ex, image, namedPipe);
+            if (IsUnheardGraphicalRun(command))
+            {
+                HostFeedback.WriteError(err);
+            }
             SafeInvoke(() => command.ErrorHandler?.Invoke(err));
             var friendlyEx = new DockerExecutionException(errorMessage, ex);
             ContainerTelemetry.TrackError("DockerExecutionStrategy", $"ExecuteAsync failed for '{executable}'", friendlyEx);

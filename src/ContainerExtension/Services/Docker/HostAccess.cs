@@ -3,10 +3,11 @@ using Docker.DotNet.Models;
 namespace ContainerExtension.Services.Docker;
 
 /// <summary>
-/// What a run may get of the host besides the project. There is one kind, the USB bus, which a programmer gets while
-/// the setting USB Access for Programmers is on; <see cref="EnsureNothingElse"/> refuses any other device or mount. The
-/// container stays unprivileged and without capabilities, and <see cref="RemoveCodeVariables"/> keeps the project from
-/// choosing the program that gets the access.
+/// What a run may get of the host besides the project. There are two kinds: the USB bus, which a programmer gets while
+/// the setting USB Access for Programmers is on, and the socket of the current X11 display, which a graphical tool gets
+/// while the setting Display Access for Graphical Tools is on. <see cref="EnsureNothingElse"/> refuses any other device
+/// or mount. The container stays unprivileged and without capabilities, and <see cref="RemoveCodeVariables"/> keeps the
+/// variables of a project from choosing the program that gets the access.
 /// </summary>
 internal static class HostAccess
 {
@@ -16,14 +17,26 @@ internal static class HostAccess
     // the USB devices (USB_DEVICE_MAJOR in include/linux/usb.h).
     internal const string UsbDeviceRule = "c 189:* rw";
 
-    // The variables that decide which code runs, in place of the tool or before it: where the shell looks for a program
-    // (PATH, CDPATH), what the dynamic loader and the C library load (LD_PRELOAD, GCONV_PATH), and what the shell or
-    // the interpreter of a wrapper script runs first, such as the wrappers of the OSS CAD Suite, which are bash scripts
-    // (BASH_ENV, exported functions such as BASH_FUNC_dirname%%, SHELLOPTS with PS4, PYTHONPATH). HOME and
-    // XDG_CONFIG_HOME name the folders below which openocd looks for scripts. QEMU, which runs an image for another
-    // processor, gives the program the variables that QEMU_SET_ENV lists and loads what QEMU_LD_PREFIX names.
-    private static readonly string[] CodeVariables = ["PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH", "HOME", "XDG_CONFIG_HOME"];
-    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL", "QEMU_"];
+    // The variables that decide which code runs, in place of the tool or before it. The first line: where the shell looks
+    // for a program, what it runs first and where the C library looks for its modules. The others: where GTK with its
+    // image and file libraries, Qt, Tk and the OpenGL loaders look for the modules they load. The last two:
+    // the folders of the user and of the system in which GTK finds further modules, and its image library the programs it
+    // starts, and openocd its scripts, and the program with which GTKWave opens a source file.
+    private static readonly string[] CodeVariables =
+    [
+        "PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH",
+        "GTK_MODULES", "GTK2_MODULES", "GTK3_MODULES", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE", "GTK2_RC_FILES",
+        "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR", "GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
+        "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "TK_LIBRARY",
+        "LIBGL_DRIVERS_PATH", "GBM_BACKENDS_PATH", "__EGL_VENDOR_LIBRARY_DIRS", "__EGL_VENDOR_LIBRARY_FILENAMES", "__GLX_VENDOR_LIBRARY_NAME",
+        "HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS",
+        "GTKWAVE_EDITOR",
+    ];
+
+    // The dynamic loader, bash with its exported functions, the interpreters of wrapper scripts, and the loaders of
+    // OpenGL, for each screen, and of Vulkan. QEMU, which runs an image for another processor, gives the program the
+    // variables that QEMU_SET_ENV lists and loads what QEMU_LD_PREFIX names.
+    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL", "__GLX_FORCE_VENDOR_LIBRARY_", "VK_", "QEMU_"];
 
     /// <summary>
     /// Adds the USB bus to the request. The folder is mounted rather than each device handed over, since a board that
@@ -49,6 +62,17 @@ internal static class HostAccess
     }
 
     /// <summary>
+    /// Adds the display's socket to the request, read-only, which keeps a program from replacing the socket and not from
+    /// connecting to it. A mount of the type bind fails when the socket is missing, where a bind in the form
+    /// source:target would create a folder in its place, and no X server could start on that display again.
+    /// </summary>
+    internal static void GrantDisplay(HostConfig hostConfig, DisplaySocket display)
+    {
+        hostConfig.Mounts ??= new List<Mount>();
+        hostConfig.Mounts.Add(new() { Type = "bind", Source = display.HostPath, Target = display.ContainerPath, ReadOnly = true });
+    }
+
+    /// <summary>
     /// Removes from the variables of a run with host access those that decide which code runs, and returns their names.
     /// The project's <c>.env</c> file could otherwise put a program of the project in the place of the tool.
     /// </summary>
@@ -67,12 +91,12 @@ internal static class HostAccess
 
     /// <summary>
     /// Throws <see cref="DockerExecutionException"/> when the request asks for a device, a device rule, the volumes of
-    /// another container, a privileged container or a mount other than the USB bus, or for the USB bus although the run
-    /// gets none.
+    /// another container, a privileged container or a mount other than the USB bus or the socket of
+    /// <paramref name="display"/>, or for one of these two although the run does not get it.
     /// </summary>
-    internal static void EnsureNothingElse(HostConfig hostConfig, bool usbBus)
+    internal static void EnsureNothingElse(HostConfig hostConfig, bool usbBus = false, DisplaySocket? display = null)
     {
-        var refused = (hostConfig.Mounts ?? []).Where(mount => !usbBus || !IsUsbBus(mount)).Select(mount => mount.Source)
+        var refused = (hostConfig.Mounts ?? []).Where(mount => !(usbBus && IsUsbBus(mount)) && !IsSocketOf(display, mount)).Select(mount => mount.Source)
             .Concat((hostConfig.DeviceCgroupRules ?? []).Where(rule => !usbBus || !string.Equals(rule, UsbDeviceRule, StringComparison.Ordinal)))
             .Concat((hostConfig.Devices ?? []).Select(device => device.PathOnHost))
             .Concat((hostConfig.DeviceRequests ?? []).Select(_ => "devices that the engine picks"))
@@ -111,4 +135,10 @@ internal static class HostAccess
         string.Equals(mount.Type, "bind", StringComparison.Ordinal) &&
         string.Equals(mount.Source, UsbBus, StringComparison.Ordinal) &&
         string.Equals(mount.Target, UsbBus, StringComparison.Ordinal);
+
+    private static bool IsSocketOf(DisplaySocket? display, Mount mount) =>
+        display != null && mount.ReadOnly &&
+        string.Equals(mount.Type, "bind", StringComparison.Ordinal) &&
+        string.Equals(mount.Source, display.HostPath, StringComparison.Ordinal) &&
+        string.Equals(mount.Target, display.ContainerPath, StringComparison.Ordinal);
 }

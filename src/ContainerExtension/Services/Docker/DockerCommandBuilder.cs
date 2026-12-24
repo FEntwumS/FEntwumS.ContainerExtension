@@ -201,7 +201,8 @@ internal static class DockerCommandBuilder
       ContainerMount? mount = null,
       OutputFolders? runFolders = null,
       IReadOnlyList<string>? usbGroups = null,
-      Action<string>? notice = null)
+      Action<string>? notice = null,
+      DisplaySocket? display = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
         ArgumentNullException.ThrowIfNull(command);
@@ -611,14 +612,23 @@ internal static class DockerCommandBuilder
             }
         }
 
-        if (usbGroups != null && HostAccess.RemoveCodeVariables(envList) is { Count: > 0 } removed)
+        if ((usbGroups != null || display != null) && HostAccess.RemoveCodeVariables(envList) is { Count: > 0 } removed)
         {
-            notice?.Invoke($"[Docker SDK] Not passed to '{executable}', which has USB access: {string.Join(", ", removed)}. These variables could make other code run in its place.");
+            notice?.Invoke($"[Docker SDK] Not passed to '{executable}', which has access to the {(usbGroups != null ? "USB bus" : "display")}: {string.Join(", ", removed)}. These variables could make other code run in its place.");
         }
 
         if (!envList.Any(e => e.StartsWith("HOME=", StringComparison.Ordinal)))
         {
             envList.Add("HOME=/tmp");
+        }
+
+        if (display != null)
+        {
+            HostAccess.GrantDisplay(createParams.HostConfig, display);
+            // In place of any other value, from the .env file or the call, which would name a display without its socket.
+            envList.RemoveAll(e => e.StartsWith($"{HostDisplay.Variable}=", StringComparison.Ordinal));
+            envList.Add($"{HostDisplay.Variable}={display.Name}");
+            sdkLog(command, $"[Docker SDK] {ContainerExtensionModule.DisplayAccessSettingTitle} is on: '{executable}' gets {display.HostPath}.");
         }
 
         // The arguments are checked in their final form, after path mapping, as the container's execve receives them.
@@ -701,7 +711,7 @@ internal static class DockerCommandBuilder
         createParams.Labels ??= new Dictionary<string, string>(StringComparer.Ordinal);
         createParams.Labels[ContainerExtensionModule.ContainerOwnerLabel] = "true";
 
-        CheckRequest(createParams.HostConfig, mount, usbBus: usbGroups != null);
+        CheckRequest(createParams.HostConfig, mount, usbBus: usbGroups != null, display: display);
 
         // Every check of the run has passed; only now are the output folders created.
         foreach (var (folder, stays) in outputFolders)
@@ -731,11 +741,11 @@ internal static class DockerCommandBuilder
     /// and rejects a bind of a blocked host folder, also one reached through a symbolic link such as a working directory
     /// that is a link into /etc.
     /// </summary>
-    internal static void CheckRequest(HostConfig hostConfig, ContainerMount mount, bool usbBus)
+    internal static void CheckRequest(HostConfig hostConfig, ContainerMount mount, bool usbBus = false, DisplaySocket? display = null)
     {
         BindValidator.ValidateBinds(hostConfig.Binds);
         EnsureBindsStayInTheProject(hostConfig.Binds, mount);
-        HostAccess.EnsureNothingElse(hostConfig, usbBus);
+        HostAccess.EnsureNothingElse(hostConfig, usbBus: usbBus, display: display);
     }
 
     // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in
