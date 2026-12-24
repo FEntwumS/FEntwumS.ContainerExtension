@@ -19,9 +19,11 @@ internal static class HostAccess
     // The variables that decide which code runs, in place of the tool or before it: where the shell looks for a program
     // (PATH, CDPATH), what the dynamic loader and the C library load (LD_PRELOAD, GCONV_PATH), and what the shell or
     // the interpreter of a wrapper script runs first, such as the wrappers of the OSS CAD Suite, which are bash scripts
-    // (BASH_ENV, exported functions such as BASH_FUNC_dirname%%, SHELLOPTS with PS4, PYTHONPATH).
-    private static readonly string[] CodeVariables = ["PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH"];
-    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL"];
+    // (BASH_ENV, exported functions such as BASH_FUNC_dirname%%, SHELLOPTS with PS4, PYTHONPATH). HOME and
+    // XDG_CONFIG_HOME name the folders below which openocd looks for scripts. QEMU, which runs an image for another
+    // processor, gives the program the variables that QEMU_SET_ENV lists and loads what QEMU_LD_PREFIX names.
+    private static readonly string[] CodeVariables = ["PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH", "HOME", "XDG_CONFIG_HOME"];
+    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL", "QEMU_"];
 
     /// <summary>
     /// Adds the USB bus to the request. The folder is mounted rather than each device handed over, since a board that

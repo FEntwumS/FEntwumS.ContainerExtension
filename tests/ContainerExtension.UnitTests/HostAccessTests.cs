@@ -160,6 +160,12 @@ public sealed class HostAccessTests : IDisposable
     [InlineData("PYTHONPATH")]
     [InlineData("PERL5OPT")]
     [InlineData("TCLLIBPATH")]
+    // Below these, openocd looks for scripts.
+    [InlineData("HOME")]
+    [InlineData("XDG_CONFIG_HOME")]
+    // The emulator that runs an image for another processor gives the program the variables that QEMU_SET_ENV lists.
+    [InlineData("QEMU_SET_ENV")]
+    [InlineData("QEMU_LD_PREFIX")]
     public void VariableThatChoosesTheCode_IsNotPassedToARunWithUsbAccess(string name)
     {
         File.WriteAllText(Path.Combine(_folder, ".env"), $"{name}=/workspace/x\nLIBUSB_DEBUG=4\n");
@@ -172,7 +178,7 @@ public sealed class HostAccessTests : IDisposable
         Assert.DoesNotContain("/workspace/x", notices[0], StringComparison.Ordinal);
 
         // Without the access, every variable reaches the tool as before.
-        var expected = new[] { $"{name}=/workspace/x", "LIBUSB_DEBUG=4", "HOME=/tmp" };
+        string[] expected = [$"{name}=/workspace/x", "LIBUSB_DEBUG=4", .. name == "HOME" ? Array.Empty<string>() : ["HOME=/tmp"]];
         Assert.Equal(expected, Request(Command("openFPGALoader"), UsbAccess(on: false), notice: notices.Add).Env);
         Assert.Equal(expected, Request(Command("yosys"), UsbAccess(on: true), notice: notices.Add).Env);
         Assert.Single(notices);
