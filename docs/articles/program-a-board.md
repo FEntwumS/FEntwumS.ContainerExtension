@@ -11,7 +11,7 @@ The setting is under **Extras > Settings > Binary Management > Container Engine*
 
 This is the whole USB bus of that machine, not the board alone, so a programmer can open every USB device there that you may open yourself. The container stays unprivileged and without capabilities, and it gets the project read-only as before. A changed setting applies to the next run.
 
-A project does not choose the program that gets the access: variables that decide which code runs, such as `PATH`, `LD_PRELOAD` or `BASH_ENV` in its `.env` file, are not passed on to such a run, and the output window names those left out. The exception is `openocd`, which runs the `openocd.cfg` of its working directory; this script can start other programs. Leave the setting off for a project whose `openocd.cfg` you do not trust.
+A project does not choose the program that gets the access: variables that decide which code runs, such as `PATH`, `LD_PRELOAD` or `BASH_ENV` in its `.env` file, are not passed on to such a run, and the output window names those left out. The exception is `openocd`: it runs any configuration script it finds in the project, not only `openocd.cfg`, and such a script can start other programs. Leave the setting off for a project you do not trust.
 
 ## Linux
 
