@@ -16,11 +16,4 @@ internal sealed record UsbHost(bool IsLinux, Func<IReadOnlyList<string>> UserGro
     /// nodes belong to root, in OrbStack with the mode 0660, so the run joins the group root.
     /// </summary>
     internal IReadOnlyList<string> NodeGroups() => IsLinux ? UserGroups() : [RootGroup];
-
-    /// <summary>
-    /// Whether the engine behind <paramref name="daemon"/> runs on this machine and finds no USB bus here. An engine
-    /// that runs elsewhere, such as in a virtual machine, answers for its own folder when the container is created.
-    /// </summary>
-    internal bool LacksUsbBus(Uri? daemon) =>
-        IsLinux && string.Equals(daemon?.Scheme, "unix", StringComparison.OrdinalIgnoreCase) && !FolderExists(HostAccess.UsbBus);
 }

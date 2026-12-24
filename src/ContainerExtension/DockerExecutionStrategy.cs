@@ -91,6 +91,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     /// </summary>
     internal IHostRunFeedback HostFeedback { get; set; }
 
+    /// <summary>Whether the engine runs on this machine, so that it can hand out what lives in its kernel. Replaceable for tests.</summary>
+    internal HostEngine HostEngine { get; init; } = new();
+
     /// <summary>The machine whose USB bus and groups a programmer gets. Replaceable for tests.</summary>
     internal UsbHost UsbHost { get; init; } = UsbHost.Current;
 
@@ -1006,6 +1009,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         };
     }
 
+    // Why the engine does not run on the kernel of this machine, or null when it does.
+    private async Task<string?> ReasonEngineIsElsewhereAsync(CancellationToken ct) =>
+        HostEngine.ReasonElsewhere(_daemonUri, await ConnectionProvider.GetSystemInfoAsync(ct).ConfigureAwait(false));
+
     private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
@@ -1366,7 +1373,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             // Building the parameters also runs the bind check, before any output folder is created.
             var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
-            HostAccess.EnsureUsbBusExists(createParams.HostConfig, UsbHost, _daemonUri);
+            if (HostAccess.HasUsbBus(createParams.HostConfig) && await ReasonEngineIsElsewhereAsync(ct).ConfigureAwait(false) == null)
+            {
+                HostAccess.EnsureUsbBusExists(UsbHost);
+            }
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);

@@ -22,6 +22,7 @@ public sealed class HostAccessTests : IDisposable
 {
     private const string UsbBus = "/dev/bus/usb";
     private const string UsbRule = "c 189:* rw";
+    private const string Kernel = "6.12.0-test";
     private static readonly string[] UserGroups = ["46", "998"];
     // A short name, since the path of a Unix socket holds at most about a hundred characters.
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "usb" + Guid.NewGuid().ToString("N")[..8]);
@@ -314,17 +315,6 @@ public sealed class HostAccessTests : IDisposable
         Assert.Throws<DockerExecutionException>(() => BindValidator.ValidateBinds(new List<string> { $"{path}:{path}" }));
     }
 
-    [Theory]
-    [InlineData(true, "unix:///var/run/docker.sock", false, true)]
-    [InlineData(true, "unix:///var/run/docker.sock", true, false)]
-    // An engine on another machine, or in a virtual machine, answers for its own folder.
-    [InlineData(true, "tcp://192.0.2.1:2376", false, false)]
-    [InlineData(false, "unix:///var/run/docker.sock", false, false)]
-    public void UsbBus_IsLookedForWhereTheEngineRunsHere(bool isLinux, string daemon, bool hasUsbBus, bool lacks)
-    {
-        Assert.Equal(lacks, Host(isLinux, hasUsbBus).LacksUsbBus(new Uri(daemon)));
-    }
-
     // The run's own message and those of Docker and Podman about the source of a mount.
     [Theory]
     [InlineData("USB Access for Programmers is on, but /dev/bus/usb does not exist on this machine.")]
@@ -393,7 +383,12 @@ public sealed class HostAccessTests : IDisposable
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, daemon);
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.UsbAccessSetting, on);
-        return new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback(), UsbHost = host ?? UsbHost.Current };
+        return new DockerExecutionStrategy(provider)
+        {
+            HostFeedback = new RecordingRunFeedback(),
+            UsbHost = host ?? UsbHost.Current,
+            HostEngine = new() { IsLinux = host?.IsLinux == true, KernelRelease = () => Kernel },
+        };
     }
 
     // The request as the engine receives it, written to the test output.
@@ -446,10 +441,12 @@ public sealed class HostAccessTests : IDisposable
     }
 
     [Theory]
-    [InlineData("openFPGALoader", false, true)]
-    [InlineData("openFPGALoader", true, false)]
-    [InlineData("yosys", false, false)]
-    public async Task MissingUsbBus_FailsTheRunThatGetsIt_BeforeTheEngineIsAsked(string tool, bool hasUsbBus, bool fails)
+    [InlineData("openFPGALoader", false, Kernel, true)]
+    [InlineData("openFPGALoader", true, Kernel, false)]
+    [InlineData("yosys", false, Kernel, false)]
+    // Docker Desktop serves a Unix socket too, but its engine runs in a virtual machine and answers for its own folder.
+    [InlineData("openFPGALoader", false, "6.10.14-linuxkit", false)]
+    public async Task MissingUsbBus_FailsTheRunThatGetsIt_BeforeTheEngineIsAsked(string tool, bool hasUsbBus, string kernelOfTheEngine, bool fails)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -457,6 +454,7 @@ public sealed class HostAccessTests : IDisposable
         }
         var port = DockerDaemonDouble.FreePort();
         using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.SystemInfo = $"{{\"KernelVersion\":\"{kernelOfTheEngine}\"}}";
         daemon.OnImageInspect = () => { };
         var path = Path.Combine(_folder, "d.sock");
         using var socket = new UnixSocketOfTheDaemon(path, port);
