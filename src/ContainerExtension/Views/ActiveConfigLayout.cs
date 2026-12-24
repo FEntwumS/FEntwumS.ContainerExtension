@@ -13,7 +13,7 @@ internal static class ActiveConfigLayout
     [
         ("IMAGE & EXECUTION", [ ContainerExtensionModule.SettingsKeyImage, ContainerExtensionModule.SettingsKeyPullPolicy, ContainerExtensionModule.SettingsKeyPlatform, ContainerExtensionModule.SettingsKeyNetwork ]),
         ("RESOURCE LIMITS",  [ ContainerExtensionModule.SettingsKeyMemory, ContainerExtensionModule.SettingsKeyCpu, ContainerExtensionModule.SettingsKeyTimeout ]),
-        ("CONTAINER INFO",   [ ContainerExtensionModule.SettingsKeyAutoRemove, ContainerExtensionModule.SettingsKeyNamePrefix, ContainerExtensionModule.SettingsKeyExtraLabels ]),
+        ("CONTAINER INFO",   [ ContainerExtensionModule.SettingsKeyAutoRemove, ContainerExtensionModule.SettingsKeyNamePrefix, ContainerExtensionModule.SettingsKeyExtraLabels, ContainerExtensionModule.SettingsKeyUsbAccess ]),
         ("LOGGING CONFIG",   [ ContainerExtensionModule.SettingsKeyLogLevel, ContainerExtensionModule.SettingsKeyTimestamps ]),
         ("DASHBOARD DATA",   [ ContainerExtensionModule.SettingsKeyDashboardRefresh, ContainerExtensionModule.SettingsKeyRetention ]),
         ("ADVANCED PATHS",   [ ContainerExtensionModule.SettingsKeyRuntimePath, ContainerExtensionModule.SettingsKeyBypassNamedPipeCheck, ContainerExtensionModule.SettingsKeyAllowNativeFallback ]),

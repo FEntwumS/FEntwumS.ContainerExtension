@@ -29,6 +29,9 @@ internal static partial class DaemonEndpointValidator
     [LibraryImport("libc", EntryPoint = "getegid")]
     private static partial uint getegid();
 
+    [LibraryImport("libc", EntryPoint = "getgroups")]
+    private static partial int getgroups(int size, [Out] uint[] list);
+
     private enum PipeServerTrust
     {
         Untrusted,
@@ -276,6 +279,27 @@ internal static partial class DaemonEndpointValidator
 
     /// <summary>The resolved current-user gid used for container <c>--user</c> mapping, or null if not yet probed.</summary>
     internal static string? CachedGid => _cachedGid;
+
+    /// <summary>
+    /// The ids of the groups the current user has besides the primary one; none on Windows and where they cannot be read.
+    /// </summary>
+    internal static IReadOnlyList<string> SupplementaryGroups()
+    {
+        if (OperatingSystem.IsWindows()) return [];
+        try
+        {
+            var groups = new uint[Math.Max(getgroups(0, []), 0)];
+            var count = Math.Clamp(getgroups(groups.Length, groups), 0, groups.Length);
+            var primary = getegid();
+            return groups.Take(count).Where(group => group != primary).Distinct()
+                .Select(group => group.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ContainerTelemetry.TrackError("DaemonEndpointValidator", "The user's groups could not be read", ex);
+            return [];
+        }
+    }
 
     internal static async Task EnsureUnixIdsLoadedAsync(CancellationToken ct = default)
     {

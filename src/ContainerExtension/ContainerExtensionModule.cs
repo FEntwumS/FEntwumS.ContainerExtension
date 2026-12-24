@@ -67,6 +67,10 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
     /// Preference setting key that controls whether to fall back to host native execution if the Docker daemon is offline.
     /// </summary>
     public const string AllowNativeFallbackSetting = "ContainerExtension_AllowNativeFallback";
+    /// <summary>
+    /// Setting key that controls whether the programmers, and no other tool, get the USB bus of the host.
+    /// </summary>
+    public const string UsbAccessSetting = "ContainerExtension_UsbAccess";
     public const string PerToolImagePrefix = "ContainerImage_";
     // The key OneWare's tool engine uses by convention for a container image in a tool's strategy
     // configuration or in the overrides of a single call.
@@ -109,6 +113,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
     public const string SettingsKeyTimestamps = "Timestamps";
     public const string SettingsKeyNamePrefix = "Name Prefix";
     public const string SettingsKeyExtraLabels = "Extra Labels";
+    public const string SettingsKeyUsbAccess = "USB for Programmers";
     public const string SettingsKeyDashboardRefresh = "Dashboard Refresh";
     public const string SettingsKeyRetention = "Retention";
     public const string SettingsKeyRuntimePath = "Runtime Path";
@@ -212,6 +217,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, TimeoutSetting, new SliderSetting("Execution Timeout (0 = no timeout)", 0, 0, 480, 5));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, NetworkModeSetting, new ComboBoxSetting("Network Mode", "bridge", ["bridge", "host", "none"]));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, AutoRemoveSetting, new CheckBoxSetting("Auto-Remove Containers", true));
+        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, UsbAccessSetting, new CheckBoxSetting("USB Access for Programmers", false) { HoverDescription = "Gives openFPGALoader, iceprog, openocd and the other programmers, and no other tool, the USB devices of the machine the engine runs on. The guide Program a Board from the Container says what each system needs." });
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, LogLevelSetting, new ComboBoxSetting("Log Level", "Errors Only", ["Off", "Errors Only", "Info", "Verbose"]));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, ShowTimestampsSetting, new CheckBoxSetting("Show Timestamps in Logs", true));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, ContainerNamePrefixSetting, new TextBoxSetting("Container Name Prefix", "containerextension-", "Prefix for container names.") { Validator = ContainerNameValidatorInstance });

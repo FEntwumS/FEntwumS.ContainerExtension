@@ -49,11 +49,14 @@ internal static class DockerCommandBuilder
     // Whether a tool gets the project writable is decided by its file name, never by the folders it lies in: every
     // tool of a toolchain that OneWare installed lies under a folder named Packages.
 
-    // Programmers and the waveform viewer only read the project, whatever their flags mean.
-    private static readonly HashSet<string> ReadOnlyTools = new(StringComparer.Ordinal)
+    // The tools that write a bitstream to a board over USB.
+    private static readonly HashSet<string> Programmers = new(StringComparer.Ordinal)
     {
-        "openfpgaloader", "iceprog", "black-iceprog", "iceprogduino", "icesprog", "openocd", "dfu-util", "ujprog", "fujprog", "gtkwave",
+        "openfpgaloader", "iceprog", "black-iceprog", "iceprogduino", "icesprog", "openocd", "dfu-util", "ujprog", "fujprog",
     };
+
+    // Programmers and the waveform viewer only read the project, whatever their flags mean.
+    private static readonly HashSet<string> ReadOnlyTools = new(Programmers, StringComparer.Ordinal) { "gtkwave" };
 
     // Tools that write into the project without an output flag the argument scan recognizes: through a file argument
     // (prjoxide pack, vcd2fst, hex2bin), a flag of their own (icepll -f, icetime -j, ecpbram -g) or a work directory.
@@ -78,6 +81,12 @@ internal static class DockerCommandBuilder
         var name = executable[(executable.LastIndexOfAny(['/', '\\']) + 1)..].ToLowerInvariant();
         return name.EndsWith(".exe", StringComparison.Ordinal) ? name[..^4] : name;
     }
+
+    // Only the file name counts here, unlike for write access: it is the program that runs, whatever name it has in
+    // OneWare.
+    private static bool GetsUsbBus(string executable, ISettingsService? settingsService) =>
+        Programmers.Contains(ToolFileName(executable)) &&
+        settingsService.SafeGetSetting(ContainerExtensionModule.UsbAccessSetting, false);
 
     private static bool IsWritingTool(string name) =>
         WritingTools.Contains(name) ||
@@ -187,7 +196,8 @@ internal static class DockerCommandBuilder
       bool isRootless = false,
       bool? workspaceWritable = null,
       ContainerMount? mount = null,
-      OutputFolders? runFolders = null)
+      OutputFolders? runFolders = null,
+      IReadOnlyList<string>? hostGroups = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
         ArgumentNullException.ThrowIfNull(command);
@@ -554,6 +564,13 @@ internal static class DockerCommandBuilder
             }
         };
 
+        var usbBus = GetsUsbBus(executable, settingsService);
+        if (usbBus)
+        {
+            HostAccess.GrantUsbBus(createParams.HostConfig, isRootless, HostAccess.UsbGroups(OperatingSystem.IsLinux(), hostGroups));
+            sdkLog(command, $"[Docker SDK] USB Access for Programmers is on: '{executable}' gets {HostAccess.UsbBus}.");
+        }
+
         // The .env file comes from the tool's working directory, as the configuration guide says, also when the
         // project root above it is the mounted folder.
         var envVars = ParseEnvFile(workingDirFull);
@@ -680,6 +697,7 @@ internal static class DockerCommandBuilder
         // a link into /etc.
         BindValidator.ValidateBinds(createParams.HostConfig.Binds);
         EnsureBindsStayInTheProject(createParams.HostConfig.Binds, mount);
+        HostAccess.EnsureNothingElse(createParams.HostConfig, usbBus);
 
         // Every check of the run has passed; only now are the output folders created.
         foreach (var (folder, stays) in outputFolders)

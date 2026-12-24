@@ -238,6 +238,18 @@ internal static class DockerRunCommandFormatter
                 AppendOption(sb, "-v", bind, sh);
             }
         }
+        foreach (var mount in host?.Mounts ?? [])
+        {
+            AppendOption(sb, "--mount", $"type={mount.Type},source={mount.Source},target={mount.Target}", sh);
+        }
+        foreach (var rule in host?.DeviceCgroupRules ?? [])
+        {
+            AppendOption(sb, "--device-cgroup-rule", rule, sh);
+        }
+        foreach (var group in host?.GroupAdd ?? [])
+        {
+            AppendOption(sb, "--group-add", group, sh);
+        }
         if (!string.IsNullOrEmpty(p.WorkingDir))
         {
             AppendOption(sb, "-w", p.WorkingDir, sh);

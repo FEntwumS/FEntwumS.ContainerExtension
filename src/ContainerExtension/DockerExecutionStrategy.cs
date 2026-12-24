@@ -259,6 +259,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             [ContainerExtensionModule.SettingsKeyTimestamps] = _settingsService.SafeGetSetting(ContainerExtensionModule.ShowTimestampsSetting, true) ? "On" : "Off",
             [ContainerExtensionModule.SettingsKeyNamePrefix] = _settingsService.SafeGetSetting(ContainerExtensionModule.ContainerNamePrefixSetting, "containerextension-") is var n && string.IsNullOrWhiteSpace(n) ? "(none)" : n,
             [ContainerExtensionModule.SettingsKeyExtraLabels] = _settingsService.SafeGetSetting(ContainerExtensionModule.ExtraFlagsSetting, "") is var e && string.IsNullOrWhiteSpace(e) ? "None" : e,
+            [ContainerExtensionModule.SettingsKeyUsbAccess] = _settingsService.SafeGetSetting(ContainerExtensionModule.UsbAccessSetting, false) ? "On" : "Off",
             [ContainerExtensionModule.SettingsKeyDashboardRefresh] = _settingsService.SafeGetSetting(ContainerExtensionModule.DashboardRefreshSetting, "Manual"),
             [ContainerExtensionModule.SettingsKeyRetention] = _settingsService.SafeGetSetting(ContainerExtensionModule.TelemetryRetentionSetting, "25"),
             [ContainerExtensionModule.SettingsKeyRuntimePath] = _settingsService.SafeGetSetting(ContainerExtensionModule.DockerRuntimePathSetting, "") is var r && string.IsNullOrWhiteSpace(r) ? "docker (PATH)" : r,
@@ -620,6 +621,11 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             ex.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase))
         {
             hints += $"\n  Hint: A host port conflict was detected. Please check if another container or service is using the same port, or configure a different host port mapping.";
+        }
+        // The run's own message, or that of an engine whose machine has no such folder.
+        if (ex.Message.Contains(HostAccess.UsbBus, StringComparison.Ordinal))
+        {
+            hints += "\n  Hint: There is no USB bus where the container engine runs. Attach the board there first, on a Mac in OrbStack and on Windows with usbipd, or turn off USB Access for Programmers in the settings, under Binary Management > Container Engine.";
         }
         // With Bypass Named Pipe Security Check on, a pipe that nobody serves is only found by the connect, which
         // gives up with a TimeoutException, as when Docker Desktop is not running.
@@ -1014,7 +1020,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           isRootless,
           workspaceAccess,
           mount,
-          outputFolders);
+          outputFolders,
+          Services.Docker.DaemonEndpointValidator.SupplementaryGroups());
     }
 
     /// <summary>
@@ -1356,6 +1363,9 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             // Building the parameters also runs the bind check, before any output folder is created.
             var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders);
+            HostAccess.EnsureUsbBusExists(createParams.HostConfig,
+                engineRunsHere: OperatingSystem.IsLinux() && string.Equals(_daemonUri?.Scheme, "unix", StringComparison.OrdinalIgnoreCase),
+                Directory.Exists);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);
