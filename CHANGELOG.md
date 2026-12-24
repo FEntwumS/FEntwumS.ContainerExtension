@@ -8,11 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The setting **USB Access for Programmers**, off by default, lets `openFPGALoader`, `iceprog`, `openocd` and the other programmers program a board from the container. While it is on, a run of one of them gets `/dev/bus/usb` of the machine the engine runs on, with a rule for USB device nodes (character devices of major 189) and with the groups that may open them: the user's own on Linux, and root's in the virtual machine of an engine on macOS or Windows. On a rootless engine it gets the folder alone. No other tool gets any of it, the container stays unprivileged and without capabilities, and every other device or mount is refused as before. Where the engine has no `/dev/bus/usb`, the run fails with a message that names the setting. No board has been programmed this way yet.
+- The setting **USB Access for Programmers**, off by default, lets `openFPGALoader`, `iceprog`, `openocd`, `dfu-util`, `ujprog` and `fujprog` program a board from the container. While it is on, a run of one of them gets `/dev/bus/usb` of the machine the engine runs on, with a rule for USB device nodes (character devices of major 189) and with the groups that may open them: the user's own on Linux, and root's where the engine runs in a virtual machine. On a rootless engine it gets the folder alone. No other tool gets any of it, the container stays unprivileged and without capabilities, and every other device or mount is refused as before. Variables that decide which code runs, such as `PATH`, `LD_PRELOAD` or `BASH_ENV` in the project's `.env` file, are not passed to such a run, and the output window names them. Where the engine has no `/dev/bus/usb`, the run fails with a message that names the setting. No board has been programmed this way yet, and on Windows it is not known whether a container may open the device nodes.
 
 ### Documentation
 
-- A new guide, Program a Board from the Container, describes the setting on Linux, on macOS with OrbStack and, untested, on Windows with usbipd. The limitations guide lists what the setting does not cover.
+- A new guide, Program a Board from the Container, describes the setting on Linux, on macOS with OrbStack and, untested, on Windows with usbipd. The limitations guide lists what the setting does not cover. The security policy names the setting as the second one that relaxes the isolation.
 
 ## [1.2.9] - 2026-12-22
 

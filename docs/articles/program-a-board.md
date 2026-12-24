@@ -7,9 +7,11 @@ A programmer such as `openFPGALoader` writes the finished bitstream to a board o
 
 ## What the Setting Gives
 
-The setting is under **Extras > Settings > Binary Management > Container Engine** and is off by default. While it is on, a run of `openFPGALoader`, `iceprog`, `black-iceprog`, `iceprogduino`, `icesprog`, `openocd`, `dfu-util`, `ujprog` or `fujprog` gets the folder `/dev/bus/usb` of the machine the engine runs on. The file name of the program decides, and every other tool gets nothing.
+The setting is under **Extras > Settings > Binary Management > Container Engine** and is off by default. While it is on, a run of `openFPGALoader`, `iceprog`, `openocd`, `dfu-util`, `ujprog` or `fujprog` gets the folder `/dev/bus/usb` of the machine the engine runs on. The file name of the program decides, and every other tool gets nothing.
 
 This is the whole USB bus of that machine, not the board alone, so a programmer can open every USB device there that you may open yourself. The container stays unprivileged and without capabilities, and it gets the project read-only as before. A changed setting applies to the next run.
+
+A project does not choose the program that gets the access: variables that decide which code runs, such as `PATH`, `LD_PRELOAD` or `BASH_ENV` in its `.env` file, are not passed on to such a run, and the output window names those left out. The exception is `openocd`, which runs the `openocd.cfg` of its working directory; this script can start other programs. Leave the setting off for a project whose `openocd.cfg` you do not trust.
 
 ## Linux
 
@@ -34,7 +36,7 @@ OrbStack passes USB devices to containers from release 2.2.0 on ([USB devices](h
 
 1. Install usbipd-win: `winget install --interactive --exact dorssel.usbipd-win`.
 2. In a PowerShell with administrator rights, find the board with `usbipd list` and share it once with `usbipd bind --busid <busid>`.
-3. With a WSL window open, attach it: `usbipd attach --wsl --busid <busid>`. Windows cannot use the board until `usbipd detach --busid <busid>`.
+3. With a WSL window open, attach it: `usbipd attach --wsl --busid <busid>`. Windows cannot use the board until `usbipd detach --busid <busid>`. The Linux kernel lets root alone open the new device node (mode 0600); only a running udev in the WSL distribution, whose [rules](https://github.com/dorssel/usbipd-win/wiki/WSL-support#udev) have to be in place before you attach the board, opens it to the group root (0664), which the container joins.
 4. Continue with steps 2 to 4 of Linux. The engine has to run in WSL 2, as Docker Desktop does with its WSL 2 backend.
 
 ## When It Fails
@@ -45,15 +47,17 @@ OrbStack passes USB devices to containers from release 2.2.0 on ([USB devices](h
 | `unable to open ftdi device: -3 (device not found)` | The programmer found no matching device. The board is not attached where the engine runs, it needs its own `-b` or `-c` option, or **USB Access for Programmers** is off |
 | `unable to open ftdi device: -4 (usb_open() failed)` | The board is there, but your user may not open it. Check the udev rules and your groups |
 
-To check the access without OneWare Studio, run the programmer in a terminal the way the extension does, here on Linux; on a Mac, write `--group-add 0` instead of the part in `$(...)` before `--mount`:
+To check the access without OneWare Studio, run the programmer in a terminal the way the extension does. Put the options of your system in the place of `OPTIONS`:
 
 ```bash
-docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
-  --user $(id -u):$(id -g) $(printf -- '--group-add %s ' $(id -G)) \
-  --mount type=bind,source=/dev/bus/usb,target=/dev/bus/usb \
-  --device-cgroup-rule 'c 189:* rw' -e HOME=/tmp \
-  fentwums/oss-cad-suite:latest openFPGALoader --detect
+docker run --rm --cap-drop ALL --security-opt no-new-privileges:true OPTIONS --mount 'type=bind,source=/dev/bus/usb,target=/dev/bus/usb' -e HOME=/tmp fentwums/oss-cad-suite:latest openFPGALoader --detect
 ```
+
+| System | `OPTIONS` |
+| ------ | --------- |
+| Linux | `--user $(id -u):$(id -g) $(printf -- '--group-add %s ' $(id -G)) --device-cgroup-rule 'c 189:* rw'` |
+| Linux with a rootless engine, such as Podman without `sudo` | `--user 0:0` |
+| macOS and Windows | `--group-add 0 --device-cgroup-rule 'c 189:* rw'` |
 
 After a run in OneWare Studio, **Copy Docker Run** in the Container Dashboard copies the exact command of that run.
 

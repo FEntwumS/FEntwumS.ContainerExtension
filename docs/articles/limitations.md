@@ -106,14 +106,21 @@ else; [Program a Board from the Container](program-a-board.md) describes its use
 - It covers the whole USB bus of the machine the engine runs on, not a single device. What the
   programmer can open there is decided by the permissions of the device nodes on a Linux host, and by
   what is attached to the virtual machine elsewhere.
-- Serial ports (`/dev/ttyUSB*`, `/dev/ttyACM*`) and HID devices (`/dev/hidraw*`) are not passed on. A
-  programmer that opens one of these has to stay on the native strategy.
+- Serial ports (`/dev/ttyUSB*`, `/dev/ttyACM*`) and HID devices (`/dev/hidraw*`) are not passed on. The
+  programmers that need one, `iceprogduino` and `black-iceprog` a serial port and `icesprog` a HID device,
+  therefore get nothing and have to stay on the native strategy. The same holds for `openocd` with an
+  adapter it reaches as a HID device.
+- A project's `.env` file cannot put another program in the place of the programmer, since the variables
+  that decide which code runs are left out. `openocd` runs the configuration scripts of the project,
+  though, and these can start programs that then have the access as well.
 - On macOS only OrbStack passes USB devices to containers directly. Docker Desktop for Linux runs its
   engine in a virtual machine as well, which does not see the devices of the host.
 - A rootless engine does not pass the user's groups on, so there a udev rule has to give the device to
   the user, not to a group.
 - No board has been programmed this way yet. With OrbStack 2.2.5, an unprivileged container opened the
-  device nodes of the bus for reading and writing; Linux and Windows hosts have not been tested.
+  device nodes of the bus for reading and writing; Linux and Windows hosts have not been tested. On
+  Windows it is not known whether a container may open the nodes: the kernel gives them to root alone, and
+  only a running udev in the WSL distribution opens them to a group.
 
 ## The container E2E suite is gated out of CI
 

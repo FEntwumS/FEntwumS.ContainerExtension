@@ -41,7 +41,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | Network Mode | ComboBox | `bridge` | Docker network mode: `bridge`, `host`, `none` |
 | Container Name Prefix | Text | `containerextension-` | Prefix for generated container names |
 | Extra Container Labels | Text | *(empty)* | Space-separated `key=value` container labels for filtering; `-p host:container` (or `--publish`) publishes a port instead, on `127.0.0.1` unless the mapping names an address, such as `-p 0.0.0.0:8080:80` |
-| USB Access for Programmers | CheckBox | Off | Gives the programmers, such as `openFPGALoader`, `iceprog` and `openocd`, the USB bus of the machine the engine runs on, so that they can program a board from the container; no other tool gets it. See [Program a Board from the Container](program-a-board.md) |
+| USB Access for Programmers | CheckBox | Off | Gives the programmers `openFPGALoader`, `iceprog`, `openocd`, `dfu-util`, `ujprog` and `fujprog` the USB bus of the machine the engine runs on, so that they can program a board from the container; no other tool gets it. See [Program a Board from the Container](program-a-board.md) |
 
 ### Security & Fallback
 
@@ -116,3 +116,5 @@ Each line sets one variable, with or without `export` before it; the last line f
 - Backticks and command substitutions such as `$(date)` are removed from every value, quoted or not, and nothing is put in their place: `CMD=a$(b)c` sets `ac`. A value that needs these characters cannot be set in this file.
 
 These variables are injected into the container alongside the tool command. They do not reach the extension itself, so `ONEWARE_DOCKER_IMAGE`, which overrides the image of every run, takes effect only in the environment OneWare Studio is started with.
+
+A run that gets the USB bus through **USB Access for Programmers** takes no variable that decides which code runs, whether it comes from the `.env` file or from the caller: `PATH`, `CDPATH`, `ENV`, `PS4`, `SHELLOPTS`, `GCONV_PATH` and every name that starts with `LD_`, `BASH`, `PYTHON`, `PERL` or `TCL`. The output window names the variables that were left out.

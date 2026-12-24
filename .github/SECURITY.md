@@ -33,8 +33,9 @@ Security-relevant areas in scope include:
 - **Path traversal**: Workspace mount injection that accesses files outside the active project directory.
 - **Zombie process exhaustion**: Unreaped child processes exhausting the host's PID limit.
 
-One setting deliberately relaxes the isolation boundary. It is disabled by default, and a bypass reached through it is not a vulnerability:
+Two settings deliberately relax the isolation boundary. They are disabled by default, and a bypass reached through them is not a vulnerability:
 
 - **Allow Native Fallback**: Runs the tool directly on the host when no container engine is reachable, bypassing container isolation by design.
+- **USB Access for Programmers**: Gives openFPGALoader, iceprog, openocd, dfu-util, fujprog and ujprog the USB bus of the machine the engine runs on, so they can read and write every USB device there that the user may open, not the board alone. openocd also runs configuration scripts of the project, which can start other programs with the same access.
 
 Issues related to host-side Docker daemon misconfiguration (e.g., exposing unauthenticated TCP sockets) or zero-day vulnerabilities in the EDA tools themselves (e.g., buffer overflows in `yosys`) are outside the scope of this project, unless they enable a container escape.
