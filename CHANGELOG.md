@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The setting **USB Access for Programmers**, off by default, lets `openFPGALoader`, `iceprog`, `openocd` and the other programmers program a board from the container. While it is on, a run of one of them gets `/dev/bus/usb` of the machine the engine runs on, with a rule for USB device nodes (character devices of major 189) and with the groups that may open them: the user's own on Linux, and root's in the virtual machine of an engine on macOS or Windows. On a rootless engine it gets the folder alone. No other tool gets any of it, the container stays unprivileged and without capabilities, and every other device or mount is refused as before. Where the engine has no `/dev/bus/usb`, the run fails with a message that names the setting. No board has been programmed this way yet.
+
+### Documentation
+
+- A new guide, Program a Board from the Container, describes the setting on Linux, on macOS with OrbStack and, untested, on Windows with usbipd. The limitations guide lists what the setting does not cover.
+
 ## [1.2.9] - 2026-12-22
 
 Fixes faults of runs and of the Container Dashboard, such as an image without a tag that downloaded every tag of its repository, a path below a folder with an `=` in its name that no tool found, and an Execution History that stayed empty once its log was larger than 32 KiB. The toolchain image can be built on Apple Silicon again, takes 3.53 GB instead of 6.34 GB and is built from OSS CAD Suite 2026-12-21; an image that is already there stays as it is until it is built again with Build Local Image. The release also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer and brings the guides in line with the code. OneWare Studio 1.0.45 or later is still required.
