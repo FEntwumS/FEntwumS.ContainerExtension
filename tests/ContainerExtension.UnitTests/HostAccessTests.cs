@@ -304,6 +304,16 @@ public sealed class HostAccessTests : IDisposable
             new HostConfig { Mounts = [MountOf(UsbBus)], DeviceCgroupRules = [UsbRule, rule] }, usbBus: true));
     }
 
+    [Fact]
+    public void HostAccess_DeviceThatTheEnginePicks_IsRefused() =>
+        Assert.Throws<DockerExecutionException>(() => HostAccess.EnsureNothingElse(new HostConfig { DeviceRequests = [new DeviceRequest { Driver = "nvidia", Count = -1 }] }, usbBus: true));
+
+    [Fact]
+    public void HostAccess_VolumesOfAnotherContainer_AreRefused() => Assert.Throws<DockerExecutionException>(() => HostAccess.EnsureNothingElse(new HostConfig { VolumesFrom = ["another"] }, usbBus: true));
+
+    [Fact]
+    public void HostAccess_PrivilegedContainer_IsRefused() => Assert.Throws<DockerExecutionException>(() => HostAccess.EnsureNothingElse(new HostConfig { Privileged = true }, usbBus: true));
+
     // The bind check knows no exception for the USB bus, which is no bind.
     [Theory]
     [InlineData("/dev/sda")]

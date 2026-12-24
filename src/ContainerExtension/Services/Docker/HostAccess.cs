@@ -63,14 +63,18 @@ internal static class HostAccess
         Array.Exists(CodeVariablePrefixes, prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
     /// <summary>
-    /// Throws <see cref="DockerExecutionException"/> when the request asks for a device, a device rule or a mount other
-    /// than the USB bus, or for the USB bus although the run gets none.
+    /// Throws <see cref="DockerExecutionException"/> when the request asks for a device, a device rule, the volumes of
+    /// another container, a privileged container or a mount other than the USB bus, or for the USB bus although the run
+    /// gets none.
     /// </summary>
     internal static void EnsureNothingElse(HostConfig hostConfig, bool usbBus)
     {
         var refused = (hostConfig.Mounts ?? []).Where(mount => !usbBus || !IsUsbBus(mount)).Select(mount => mount.Source)
             .Concat((hostConfig.DeviceCgroupRules ?? []).Where(rule => !usbBus || !string.Equals(rule, UsbDeviceRule, StringComparison.Ordinal)))
             .Concat((hostConfig.Devices ?? []).Select(device => device.PathOnHost))
+            .Concat((hostConfig.DeviceRequests ?? []).Select(_ => "devices that the engine picks"))
+            .Concat(hostConfig.VolumesFrom ?? [])
+            .Concat(hostConfig.Privileged ? ["every device"] : [])
             .ToList();
         if (refused.Count > 0)
         {
