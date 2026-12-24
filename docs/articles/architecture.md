@@ -61,12 +61,13 @@ graph TD
 | `ContainerExtensionModule` | Registers the engine settings (plus per-tool image overrides), registers the Docker strategy, the dockable DataTemplate and the dashboard command, checks at startup, with retries, that the daemon is reachable, and then sweeps leftover containers |
 | `DockerExecutionStrategy` | The `IToolExecutionStrategy`: checks the daemon endpoint, resolves the image, has the parameters built and checked, runs the container or the native fallback, records telemetry, and serves the dashboard's daemon actions |
 | `Services/Docker/DockerConnectionFactory` | Resolves the daemon endpoint (custom socket, `DOCKER_HOST`, OS defaults), verifies it, negotiates the API version and builds the client with its connection, image and container managers |
-| `Services/Docker/DaemonEndpointValidator` | Probes the Unix sockets and checks their ownership, classifies the process behind a Windows named pipe, and resolves the uid/gid for `--user` |
+| `Services/Docker/DaemonEndpointValidator` | Probes the Unix sockets and checks their ownership, classifies the process behind a Windows named pipe, and resolves the uid/gid for `--user` and the user's other groups |
 | `Services/Docker/DockerConnectionProvider` | Daemon connection health, runtime detection and system-info caching |
 | `Services/Docker/DockerContainerManager` | Container list, logs, metrics, stop, start, restart and remove for the dashboard |
 | `Services/Docker/DockerImageManager` | Image list, pull of all images, prune, disk usage and removal for the dashboard |
 | `Services/Docker/DockerCommandBuilder` | Host-to-container path mapping, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
+| `Services/Docker/HostAccess` | The USB bus for the programmers, and the check that a run asks for no other device or mount |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |
 | `Services/Docker/ContainerReaper` | Tracks the containers of the session, removes them on exit, Ctrl-C or disposal, and sweeps leftovers of the extension at startup |
 | `Services/Docker/DockerToolConsole` | Level-gated tool-console output with optional timestamps, and line draining for the output streams |

@@ -41,6 +41,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | Network Mode | ComboBox | `bridge` | Docker network mode: `bridge`, `host`, `none` |
 | Container Name Prefix | Text | `containerextension-` | Prefix for generated container names |
 | Extra Container Labels | Text | *(empty)* | Space-separated `key=value` container labels for filtering; `-p host:container` (or `--publish`) publishes a port instead, on `127.0.0.1` unless the mapping names an address, such as `-p 0.0.0.0:8080:80` |
+| USB Access for Programmers | CheckBox | Off | Gives the programmers, such as `openFPGALoader`, `iceprog` and `openocd`, the USB bus of the machine the engine runs on, so that they can program a board from the container; no other tool gets it. See [Program a Board from the Container](program-a-board.md) |
 
 ### Security & Fallback
 

@@ -98,6 +98,23 @@ cannot be told from the arguments alone, which has two effects:
   built with it writes there only in a later run. A value that is an expression, such as `-DSUM=a/b`,
   therefore leaves an empty folder `a`; one of digits alone, such as `-DRATIO=1/2.5`, does not.
 
+## USB access
+
+**USB Access for Programmers** gives a programmer the USB device nodes under `/dev/bus/usb` and nothing
+else; [Program a Board from the Container](program-a-board.md) describes its use. Its limits:
+
+- It covers the whole USB bus of the machine the engine runs on, not a single device. What the
+  programmer can open there is decided by the permissions of the device nodes on a Linux host, and by
+  what is attached to the virtual machine elsewhere.
+- Serial ports (`/dev/ttyUSB*`, `/dev/ttyACM*`) and HID devices (`/dev/hidraw*`) are not passed on. A
+  programmer that opens one of these has to stay on the native strategy.
+- On macOS only OrbStack passes USB devices to containers directly. Docker Desktop for Linux runs its
+  engine in a virtual machine as well, which does not see the devices of the host.
+- A rootless engine does not pass the user's groups on, so there a udev rule has to give the device to
+  the user, not to a group.
+- No board has been programmed this way yet. With OrbStack 2.2.5, an unprivileged container opened the
+  device nodes of the bus for reading and writing; Linux and Windows hosts have not been tested.
+
 ## The container E2E suite is gated out of CI
 
 The end-to-end suite in `tests/ContainerExtension.UnitTests/DockerExecutionE2ETests.cs` exercises the

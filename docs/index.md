@@ -9,7 +9,8 @@ Releases are archived at Zenodo under [https://doi.org/10.5281/zenodo.25451628](
 ## Documentation
 
 - [Getting Started](articles/getting-started.md): Installation, first run, first containerized build
-- [Configuration Guide](articles/configuration.md): All 18 settings explained
+- [Configuration Guide](articles/configuration.md): All 19 settings explained
+- [Program a Board from the Container](articles/program-a-board.md): USB access for programmers on Linux, macOS and Windows
 - [Telemetry & Troubleshooting](articles/telemetry.md): Debug execution issues, data protection
 - [Architecture Overview](articles/architecture.md): Internal design and component diagram
 - [Limitations and Threats to Validity](articles/limitations.md): Scope, known limits, emulation overhead

@@ -2,6 +2,8 @@
   href: getting-started.md
 - name: Configuration Guide
   href: configuration.md
+- name: Program a Board from the Container
+  href: program-a-board.md
 - name: Telemetry & Troubleshooting
   href: telemetry.md
 - name: Architecture Overview

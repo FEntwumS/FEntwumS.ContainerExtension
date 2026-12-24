@@ -71,6 +71,7 @@ The Container Dashboard provides:
 
 ## Next Steps
 
-- [Configuration Guide](configuration.md): Fine-tune all 18 settings
+- [Configuration Guide](configuration.md): Fine-tune all 19 settings
+- [Program a Board from the Container](program-a-board.md): Give the programmers the USB bus
 - [Telemetry & Troubleshooting](telemetry.md): Debug execution issues
 - [Architecture Overview](architecture.md): Understand the internal design
