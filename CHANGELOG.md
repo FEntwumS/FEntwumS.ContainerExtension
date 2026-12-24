@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With a rootless engine, such as rootless Podman, a tool can write into the project from the first run on. Previously, until the Container Dashboard had been opened, a run used the user and group IDs of the host, and a rootless engine does not let a container with those IDs write there. A **CPU Cores Limit** above the number of processors the engine has is now also lowered to that number from the first run on.
+
 ## [1.2.9] - 2026-12-22
 
 Fixes faults of runs and of the Container Dashboard, such as an image without a tag that downloaded every tag of its repository, a path below a folder with an `=` in its name that no tool found, and an Execution History that stayed empty once its log was larger than 32 KiB. The toolchain image can be built on Apple Silicon again, takes 3.53 GB instead of 6.34 GB and is built from OSS CAD Suite 2026-12-21; an image that is already there stays as it is until it is built again with Build Local Image. The release also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer and brings the guides in line with the code. OneWare Studio 1.0.45 or later is still required.
