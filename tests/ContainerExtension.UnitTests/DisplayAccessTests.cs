@@ -205,6 +205,36 @@ public sealed class DisplayAccessTests : IDisposable
         AssertGetsNothingOfTheHost(await RunAsync(Command("nextpnr-ice40", arguments.Split(' ')), LinuxWith(":0")));
     }
 
+    // The arguments change once more while the run is built, after the display was granted: each loses its carriage returns,
+    // and the one after --work its folder. By that, nextpnr reads the two files after "--" and no --gui, or --on-failure, or
+    // a library of the project for the window.
+    [Theory]
+    [InlineData("--json synth.json --run x.py -\r- y.py --gui")]
+    [InlineData("--json synth.json --run x.py --log --work own/-- y.py --gui")]
+    [InlineData("--json synth.json --gui --on-\rfailure x.py")]
+    [InlineData("--json synth.json --gui -platform\rpluginpath /workspace/own")]
+    public async Task Nextpnr_IsRefusedTheDisplay_WhenItsFinishedArgumentsRunCodeOfTheProject(string arguments)
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+
+        var run = await RunAsync(Command("nextpnr-ice40", arguments.Split(' ')), LinuxWith(":0"));
+
+        Assert.False(run.Success);
+        Assert.Null(run.Request);
+        Assert.Contains("on the host is blocked for security reasons", Assert.Single(run.Feedback.Errors), StringComparison.Ordinal);
+    }
+
+    // An argument that is null is passed over, as when the run is built.
+    [Fact]
+    public void Nextpnr_WithAMissingArgument_OpensItsWindow()
+    {
+        var settings = new MockSettingsService();
+        settings.SetSettingValue(ContainerExtensionModule.DisplayAccessSetting, true);
+
+        Assert.True(HostDisplay.IsWantedBy(Command("nextpnr-ice40", "--json", "synth.json", null!, "--gui"), settings));
+    }
+
     // The program that runs decides: neither its arguments nor the folder it lies in nor its name in OneWare counts.
     [Theory]
     [InlineData("yosys", "yosys", "--gui")]
@@ -562,6 +592,7 @@ public sealed class DisplayAccessTests : IDisposable
     [InlineData("QML2_IMPORT_PATH")]
     [InlineData("TK_LIBRARY")]
     [InlineData("LIBGL_DRIVERS_PATH")]
+    [InlineData("LIBGL_DRIVERS_DIR")]
     [InlineData("GBM_BACKENDS_PATH")]
     [InlineData("__EGL_VENDOR_LIBRARY_DIRS")]
     [InlineData("__EGL_VENDOR_LIBRARY_FILENAMES")]
@@ -575,6 +606,9 @@ public sealed class DisplayAccessTests : IDisposable
     [InlineData("XDG_DATA_HOME")]
     [InlineData("XDG_DATA_DIRS")]
     [InlineData("GTKWAVE_EDITOR")]
+    // GTK and Qt connect to these buses when they open a display, and unixexec:path=... names a program that libdbus starts.
+    [InlineData("AT_SPI_BUS_ADDRESS")]
+    [InlineData("DBUS_SESSION_BUS_ADDRESS")]
     public void VariableThatChoosesTheCode_IsNotPassedWithTheDisplay(string name)
     {
         var notices = new List<string>();
@@ -588,6 +622,13 @@ public sealed class DisplayAccessTests : IDisposable
         Assert.Contains($"{name}=/workspace/x", EnvironmentFrom($"{name}=/workspace/x\n", withDisplay: false, notices));
         Assert.Single(notices);
     }
+
+    // The limit of 500 counts HOME and DISPLAY, which the run adds itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VariablesBeyondTheLimit_AreDropped(bool withDisplay) =>
+        Assert.Equal(500, EnvironmentFrom(string.Concat(Enumerable.Range(0, 600).Select(i => $"V{i}=1\n")), withDisplay, []).Length);
 
     [Fact]
     public void VariableOfTheCallThatChoosesTheCode_IsNotPassedEither()

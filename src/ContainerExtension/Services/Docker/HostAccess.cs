@@ -17,26 +17,29 @@ internal static class HostAccess
     // the USB devices (USB_DEVICE_MAJOR in include/linux/usb.h).
     internal const string UsbDeviceRule = "c 189:* rw";
 
-    // The variables that decide which code runs, in place of the tool or before it. The first line: where the shell looks
-    // for a program, what it runs first and where the C library looks for its modules. The others: where GTK with its
-    // image and file libraries, Qt, Tk and the OpenGL loaders look for the modules they load. The last two:
-    // the folders of the user and of the system in which GTK finds further modules, and its image library the programs it
-    // starts, and openocd its scripts, and the program with which GTKWave opens a source file.
+    // The variables that decide which code runs, in place of the tool or before it.
     private static readonly string[] CodeVariables =
     [
+        // Where the shell looks for a program, what it runs first, and where the C library looks for its modules.
         "PATH", "CDPATH", "ENV", "PS4", "SHELLOPTS", "GCONV_PATH",
+        // Where GTK with its image and file libraries, Qt and Tk look for the modules they load.
         "GTK_MODULES", "GTK2_MODULES", "GTK3_MODULES", "GTK_PATH", "GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE", "GTK2_RC_FILES",
         "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR", "GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
         "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "TK_LIBRARY",
-        "LIBGL_DRIVERS_PATH", "GBM_BACKENDS_PATH", "__EGL_VENDOR_LIBRARY_DIRS", "__EGL_VENDOR_LIBRARY_FILENAMES", "__GLX_VENDOR_LIBRARY_NAME",
+        // Where the loaders of OpenGL look for a driver.
+        "LIBGL_DRIVERS_PATH", "LIBGL_DRIVERS_DIR", "GBM_BACKENDS_PATH", "__EGL_VENDOR_LIBRARY_DIRS", "__EGL_VENDOR_LIBRARY_FILENAMES", "__GLX_VENDOR_LIBRARY_NAME",
+        // The bus that GTK and Qt connect to when they open a display. Its address can name a program to start.
+        "AT_SPI_BUS_ADDRESS",
+        // The folders in which GTK finds further modules, its image library programs to start, and openocd its scripts.
         "HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS",
+        // The program with which GTKWave opens a source file.
         "GTKWAVE_EDITOR",
     ];
 
-    // The dynamic loader, bash with its exported functions, the interpreters of wrapper scripts, and the loaders of
-    // OpenGL, for each screen, and of Vulkan. QEMU, which runs an image for another processor, gives the program the
-    // variables that QEMU_SET_ENV lists and loads what QEMU_LD_PREFIX names.
-    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL", "__GLX_FORCE_VENDOR_LIBRARY_", "VK_", "QEMU_"];
+    // The dynamic loader, bash with its exported functions, the interpreters of wrapper scripts, the loaders of OpenGL,
+    // for each screen, and of Vulkan, and D-Bus, like the bus above. QEMU, which runs an image for another processor,
+    // gives the program the variables that QEMU_SET_ENV lists and loads what QEMU_LD_PREFIX names.
+    private static readonly string[] CodeVariablePrefixes = ["LD_", "BASH", "PYTHON", "PERL", "TCL", "__GLX_FORCE_VENDOR_LIBRARY_", "VK_", "DBUS_", "QEMU_"];
 
     /// <summary>
     /// Adds the USB bus to the request. The folder is mounted rather than each device handed over, since a board that

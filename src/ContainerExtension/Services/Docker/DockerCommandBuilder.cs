@@ -587,9 +587,9 @@ internal static class DockerCommandBuilder
         // The variable-count cap must only ever drop bulk .env entries, never the host-provided
         // variables. Those also carry higher precedence, so they are appended LAST (Docker keeps
         // the last occurrence of a duplicate key). Reserve room for the host vars plus a possible
-        // HOME fallback and truncate only the .env contribution to fit within the limit.
+        // HOME fallback and the display, and truncate only the .env contribution to fit within the limit.
         const int maxEnv = 500;
-        var envBudget = Math.Max(0, maxEnv - hostCount - 1);
+        var envBudget = Math.Max(0, maxEnv - hostCount - (display == null ? 1 : 2));
         if (envVars != null && envVars.Count > 0)
         {
             if (envVars.Count > envBudget)
@@ -711,7 +711,10 @@ internal static class DockerCommandBuilder
         createParams.Labels ??= new Dictionary<string, string>(StringComparer.Ordinal);
         createParams.Labels[ContainerExtensionModule.ContainerOwnerLabel] = "true";
 
-        CheckRequest(createParams.HostConfig, mount, usbBus: usbGroups != null, display: display);
+        // The display was granted on the arguments as the caller gave them. Since then each has lost its carriage returns,
+        // and the one after --work its folder, which can turn it into an option by which nextpnr runs a file of the
+        // project. So the finished command has to open the window as well, or the check refuses it the display's socket.
+        CheckRequest(createParams.HostConfig, mount, usbBus: usbGroups != null, display: HostDisplay.OpensAWindow(fullCmd) ? display : null);
 
         // Every check of the run has passed; only now are the output folders created.
         foreach (var (folder, stays) in outputFolders)

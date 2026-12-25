@@ -58,16 +58,20 @@ internal sealed partial class HostDisplay
     [GeneratedRegex(@"\A:(?<number>[0-9]{1,5})(?<screen>\.[0-9]{1,5})?\z", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LocalDisplay();
 
+    /// <summary>Whether the setting is on and the program that runs opens a window. An empty path counts like none.</summary>
+    internal static bool IsWantedBy(ToolCommand command, ISettingsService? settingsService) =>
+        OpensAWindow([(string.IsNullOrWhiteSpace(command.Executable) ? command.ToolName : command.Executable) ?? "", .. (command.Arguments ?? []).Where(argument => argument != null)]) &&
+        settingsService.SafeGetSetting(ContainerExtensionModule.DisplayAccessSetting, false);
+
     /// <summary>
-    /// Whether the setting is on and the program that runs opens a window: GTKWave always, nextpnr with <c>--gui</c>.
-    /// The file name of the program decides, neither the folder it lies in nor the name it has in OneWare.
+    /// Whether a command, a program with its arguments, opens a window: GTKWave always, nextpnr with <c>--gui</c>. The
+    /// file name of the program decides, neither the folder it lies in nor the name it has in OneWare.
     /// </summary>
-    internal static bool IsWantedBy(ToolCommand command, ISettingsService? settingsService)
+    internal static bool OpensAWindow(IReadOnlyList<string> command)
     {
-        var program = DockerCommandBuilder.ToolFileName((string.IsNullOrWhiteSpace(command.Executable) ? command.ToolName : command.Executable) ?? "");
-        var opensAWindow = string.Equals(program, "gtkwave", StringComparison.Ordinal) ||
-            (program.StartsWith("nextpnr-", StringComparison.Ordinal) && NextpnrOpensItsWindow([.. command.Arguments ?? []]));
-        return opensAWindow && settingsService.SafeGetSetting(ContainerExtensionModule.DisplayAccessSetting, false);
+        var program = DockerCommandBuilder.ToolFileName(command[0]);
+        return string.Equals(program, "gtkwave", StringComparison.Ordinal) ||
+            (program.StartsWith("nextpnr-", StringComparison.Ordinal) && NextpnrOpensItsWindow([.. command.Skip(1)]));
     }
 
     // Without a window, nextpnr runs the Python files among its arguments, and a project adds arguments to every run through
