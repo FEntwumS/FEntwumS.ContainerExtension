@@ -126,7 +126,7 @@ A foreground run (`ExecuteAsync`) reports to OneWare Studio the way the native s
 - during the run, a status bar entry with the command's status message, the elapsed time when the caller asks for a timer, and cancel
 - after the run, `exited with code N` in red or `cancelled!` in orange
 
-Output and error lines go to the caller's `OutputHandler` and `ErrorHandler`. A handler the caller leaves unset falls back to the output window or the error log, and an error line then fails the run, even when the tool exits with code 0. A handler that returns `false` fails the run as well. Background runs (`StartProcess`, `StartWeakProcess`) report nothing on their own, like the native strategy's background processes.
+Output and error lines go to the caller's `OutputHandler` and `ErrorHandler`. A handler the caller leaves unset falls back to the output window or the error log, and an error line then fails the run, even when the tool exits with code 0. A handler that returns `false` fails the run as well. Background runs (`StartProcess`, `StartWeakProcess`) report nothing on their own, like the native strategy's background processes. The exception is a graphical tool that gets no handler, as OneWare Studio starts GTKWave: while **Display Access for Graphical Tools** is on, its notices, and why it did not run or failed, go to the output window.
 
 ## Docking System Integration
 

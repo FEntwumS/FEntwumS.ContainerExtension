@@ -93,7 +93,9 @@ Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-21, these are:
   covered, nor is Docker Desktop for Linux, whose engine runs in a virtual machine. There the tool keeps
   its native execution strategy.
 - The setting removes the separation between the tool and your other X11 windows: any program with access
-  to X11 can read the keys typed into them. X11 has no narrower access to offer.
+  to X11 can read the keys typed into them, and see and control them. X11 knows a narrower access, an
+  untrusted cookie, but only an X server built with the SECURITY extension offers it, and the setting does
+  not use it.
 - A GTKWave save file of the project can still start programs, which then have the same access.
   The window of nextpnr also runs Python modules of the project folder, such as `rlcompleter.py`,
   with that access.
