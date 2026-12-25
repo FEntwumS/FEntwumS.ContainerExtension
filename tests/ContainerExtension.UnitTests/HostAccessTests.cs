@@ -5,7 +5,6 @@ using System.Net.Sockets;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using OneWare.Essentials.Models;
-using OneWare.Essentials.Services;
 using OneWare.Essentials.ToolEngine;
 using Xunit;
 
@@ -146,7 +145,9 @@ public sealed class HostAccessTests : IDisposable
         Assert.All(request.HostConfig.Binds, bind => Assert.EndsWith(":ro", bind, StringComparison.Ordinal));
     }
 
-    // With it, the project could have a program of its own run in the place of the programmer, or before it.
+    // With one of these, the project could have a program of its own run in the place of the tool that gets the access, or
+    // before it: what the shell and the dynamic loader run first, the modules that the libraries of a window load, the
+    // folders where openocd looks for scripts, and the program with which GTKWave opens a source file.
     [Theory]
     [InlineData("PATH")]
     [InlineData("CDPATH")]
@@ -163,25 +164,65 @@ public sealed class HostAccessTests : IDisposable
     [InlineData("PYTHONPATH")]
     [InlineData("PERL5OPT")]
     [InlineData("TCLLIBPATH")]
-    // Below these, openocd looks for scripts.
+    [InlineData("GTK_MODULES")]
+    [InlineData("GTK2_MODULES")]
+    [InlineData("GTK3_MODULES")]
+    [InlineData("GTK_PATH")]
+    [InlineData("GTK_EXE_PREFIX")]
+    [InlineData("GTK_IM_MODULE_FILE")]
+    [InlineData("GTK2_RC_FILES")]
+    [InlineData("GDK_PIXBUF_MODULE_FILE")]
+    [InlineData("GDK_PIXBUF_MODULEDIR")]
+    [InlineData("GIO_MODULE_DIR")]
+    [InlineData("GIO_EXTRA_MODULES")]
+    [InlineData("QT_PLUGIN_PATH")]
+    [InlineData("QT_QPA_PLATFORM_PLUGIN_PATH")]
+    [InlineData("QML_IMPORT_PATH")]
+    [InlineData("QML2_IMPORT_PATH")]
+    [InlineData("TK_LIBRARY")]
+    [InlineData("LIBGL_DRIVERS_PATH")]
+    [InlineData("LIBGL_DRIVERS_DIR")]
+    [InlineData("GBM_BACKENDS_PATH")]
+    [InlineData("__EGL_VENDOR_LIBRARY_DIRS")]
+    [InlineData("__EGL_VENDOR_LIBRARY_FILENAMES")]
+    [InlineData("__GLX_VENDOR_LIBRARY_NAME")]
+    [InlineData("__GLX_FORCE_VENDOR_LIBRARY_0")]
+    [InlineData("VK_DRIVER_FILES")]
+    [InlineData("VK_ADD_LAYER_PATH")]
     [InlineData("HOME")]
     [InlineData("XDG_CONFIG_HOME")]
+    [InlineData("XDG_CONFIG_DIRS")]
+    [InlineData("XDG_DATA_HOME")]
+    [InlineData("XDG_DATA_DIRS")]
+    [InlineData("GTKWAVE_EDITOR")]
+    // GTK and Qt connect to these buses when they open a display, and unixexec:path=... names a program that libdbus starts.
+    [InlineData("AT_SPI_BUS_ADDRESS")]
+    [InlineData("DBUS_SESSION_BUS_ADDRESS")]
     // The emulator that runs an image for another processor gives the program the variables that QEMU_SET_ENV lists.
     [InlineData("QEMU_SET_ENV")]
     [InlineData("QEMU_LD_PREFIX")]
-    public void VariableThatChoosesTheCode_IsNotPassedToARunWithUsbAccess(string name)
+    public void VariableThatChoosesTheCode_IsRemoved(string name)
     {
-        File.WriteAllText(Path.Combine(_folder, ".env"), $"{name}=/workspace/x\nLIBUSB_DEBUG=4\n");
+        List<string> environment = ["LIBUSB_DEBUG=4", $"{name}=/workspace/x", "QT_SCALE_FACTOR=2"];
+
+        Assert.Equal([name], HostAccess.RemoveCodeVariables(environment));
+        Assert.Equal(["LIBUSB_DEBUG=4", "QT_SCALE_FACTOR=2"], environment);
+    }
+
+    [Fact]
+    public void VariablesThatChooseTheCode_AreNotPassedToARunWithUsbAccess()
+    {
+        File.WriteAllText(Path.Combine(_folder, ".env"), "BASH_ENV=/workspace/x\nLIBUSB_DEBUG=4\nHOME=/workspace\n");
         var notices = new List<string>();
 
         var programmer = Request(Command("openFPGALoader"), UsbAccess(on: true), notice: notices.Add);
 
         Assert.Equal(["LIBUSB_DEBUG=4", "HOME=/tmp"], programmer.Env);
-        Assert.Contains($": {name}.", Assert.Single(notices), StringComparison.Ordinal);
-        Assert.DoesNotContain("/workspace/x", notices[0], StringComparison.Ordinal);
+        Assert.Contains("access to the USB bus: BASH_ENV, HOME.", Assert.Single(notices), StringComparison.Ordinal);
+        Assert.DoesNotContain("/workspace", notices[0], StringComparison.Ordinal);
 
         // Without the access, every variable reaches the tool as before.
-        string[] expected = [$"{name}=/workspace/x", "LIBUSB_DEBUG=4", .. name == "HOME" ? Array.Empty<string>() : ["HOME=/tmp"]];
+        string[] expected = ["BASH_ENV=/workspace/x", "LIBUSB_DEBUG=4", "HOME=/workspace"];
         Assert.Equal(expected, Request(Command("openFPGALoader"), UsbAccess(on: false), notice: notices.Add).Env);
         Assert.Equal(expected, Request(Command("yosys"), UsbAccess(on: true), notice: notices.Add).Env);
         Assert.Single(notices);
@@ -394,29 +435,11 @@ public sealed class HostAccessTests : IDisposable
     [Fact]
     public void Setting_IsOffByDefault()
     {
-        var settings = new RecordingSettingsService();
-        var (optedOut, logLevel) = (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker);
-        try
-        {
-            // The provider knows the settings service alone, so the module registers its settings and stops there.
-            using var module = new ContainerExtensionModule();
-            module.Initialize(new SettingsOnlyProvider(settings));
-        }
-        finally
-        {
-            (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker) = (optedOut, logLevel);
-        }
-
-        var setting = Assert.IsType<CheckBoxSetting>(settings.Registered[ContainerExtensionModule.UsbAccessSetting]);
+        var setting = Assert.IsType<CheckBoxSetting>(RecordingSettingsService.OfTheModule().Registered[ContainerExtensionModule.UsbAccessSetting]);
         Assert.Equal("USB Access for Programmers", setting.Title);
         Assert.Equal(false, setting.Value);
         // The text names the programmers from the list that decides.
         Assert.StartsWith("Gives openFPGALoader, iceprog, openocd, dfu-util, ujprog, fujprog, and no other tool, the USB devices", setting.HoverDescription, StringComparison.Ordinal);
-    }
-
-    private sealed class SettingsOnlyProvider(ISettingsService settings) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(ISettingsService) ? settings : null;
     }
 
     // A strategy whose engine is a stand-in, reached at the given address.

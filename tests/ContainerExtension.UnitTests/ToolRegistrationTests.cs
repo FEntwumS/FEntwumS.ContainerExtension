@@ -108,6 +108,29 @@ internal sealed class RecordingSettingsService : ISettingsService
 
     public int RegistrationCount { get; private set; }
 
+    /// <summary>The settings that the module registers when it starts.</summary>
+    public static RecordingSettingsService OfTheModule()
+    {
+        var settings = new RecordingSettingsService();
+        var (optedOut, logLevel) = (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker);
+        try
+        {
+            // The provider knows the settings service alone, so the module registers its settings and stops there.
+            using var module = new ContainerExtensionModule();
+            module.Initialize(new SettingsOnlyProvider(settings));
+        }
+        finally
+        {
+            (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker) = (optedOut, logLevel);
+        }
+        return settings;
+    }
+
+    private sealed class SettingsOnlyProvider(ISettingsService settings) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(ISettingsService) ? settings : null;
+    }
+
     public bool HasSetting(string key) => _registered.ContainsKey(key);
     public T GetSettingValue<T>(string key) => default!;
     public void SetSettingValue(string key, object value) { }

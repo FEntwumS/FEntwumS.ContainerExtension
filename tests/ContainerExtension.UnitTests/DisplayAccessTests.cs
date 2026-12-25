@@ -80,7 +80,7 @@ public sealed class DisplayAccessTests : IDisposable
         CommandArguments = arguments.Select(argument => (ICommandArgument)new TestCommandArgument(argument)).ToList(),
     };
 
-    private sealed record Run(bool Success, string Output, JsonNode? Request, RecordingRunFeedback Feedback, string? CopiedCommand)
+    private sealed record Run(bool Success, string Output, JsonNode? Request, RecordingRunFeedback Feedback, string? CopiedCommand, string RowOfTheDashboard)
     {
         public JsonNode Host => Request!["HostConfig"]!;
 
@@ -118,10 +118,11 @@ public sealed class DisplayAccessTests : IDisposable
         if (inBackground)
         {
             var handle = strategy.StartProcess(command);
-            for (int i = 0; i < 100 && strategy.IsProcessRunning(handle); i++)
+            for (int i = 0; i < 600 && strategy.IsProcessRunning(handle); i++)
             {
                 await Task.Delay(50, ct);
             }
+            Assert.False(strategy.IsProcessRunning(handle), "The run has not ended within 30 s, so what it wrote is not complete.");
         }
         else
         {
@@ -130,7 +131,7 @@ public sealed class DisplayAccessTests : IDisposable
         // The body is sent in one chunk, whose size lines stand around it.
         var request = body == null ? null : JsonNode.Parse(body[body.IndexOf('{')..(body.LastIndexOf('}') + 1)]);
         TestContext.Current.TestOutputHelper?.WriteLine($"{command.Executable}, setting {on?.ToString() ?? "unset"}:\n{request?.ToJsonString()}\n{strategy.LastRawDockerRunCommand}");
-        return new Run(success, text, request, feedback, strategy.LastRawDockerRunCommand);
+        return new Run(success, text, request, feedback, strategy.LastRawDockerRunCommand, strategy.GetActiveSettingsSummary()[ContainerExtensionModule.SettingsKeyDisplayAccess]);
     }
 
     // The request without the container's name, which differs from run to run and stands in the address, not in the body.
@@ -159,6 +160,7 @@ public sealed class DisplayAccessTests : IDisposable
         Assert.Equal("/tmp/.X11-unix/X1", mount["Target"]!.GetValue<string>());
         Assert.True(mount["ReadOnly"]!.GetValue<bool>());
         Assert.Equal(["DISPLAY=:1.0"], run.Environment.Where(entry => entry.StartsWith("DISPLAY=", StringComparison.Ordinal)));
+        Assert.Equal("On", run.RowOfTheDashboard);
         // Nothing else changes: no cookie, no capability, no other namespace, the project read-only.
         Assert.DoesNotContain("XAUTHORITY", Text(run), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("xhost", Text(run), StringComparison.OrdinalIgnoreCase);
@@ -303,35 +305,31 @@ public sealed class DisplayAccessTests : IDisposable
 
         Assert.True(run.Success, run.Output);
         AssertGetsNothingOfTheHost(run);
+        Assert.Equal("Off", run.RowOfTheDashboard);
         Assert.DoesNotContain(run.Feedback.Notices, notice => notice.Line.Contains(SettingTitle, StringComparison.Ordinal));
+    }
+
+    // Without a path, the name of the tool is the program.
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Gtkwave_GetsTheDisplay_WithoutAPath(string executable)
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+        var command = new ToolCommand { Executable = executable, ToolName = "gtkwave", WorkingDirectory = _folder, CommandArguments = [] };
+
+        Assert.Single((await RunAsync(command, LinuxWith(":0"))).HostMounts!);
     }
 
     [Fact]
     public void Setting_IsOffByDefault()
     {
-        var settings = new RecordingSettingsService();
-        var (optedOut, logLevel) = (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker);
-        try
-        {
-            // The provider knows the settings service alone, so the module registers its settings and stops there.
-            using var module = new ContainerExtensionModule();
-            module.Initialize(new SettingsOnlyProvider(settings));
-        }
-        finally
-        {
-            (ContainerTelemetry.TelemetryOptedOutChecker, ContainerTelemetry.LogLevelChecker) = (optedOut, logLevel);
-        }
-
-        var setting = Assert.IsType<CheckBoxSetting>(settings.Registered.GetValueOrDefault(ContainerExtensionModule.DisplayAccessSetting));
+        var setting = Assert.IsType<CheckBoxSetting>(RecordingSettingsService.OfTheModule().Registered[ContainerExtensionModule.DisplayAccessSetting]);
         Assert.Equal(SettingTitle, setting.Title);
         Assert.Equal(false, setting.Value);
         Assert.Contains("read the keys typed into other X11 windows, and see and control these windows", setting.HoverDescription, StringComparison.Ordinal);
         Assert.Contains("images and projects you trust", setting.HoverDescription, StringComparison.Ordinal);
-    }
-
-    private sealed class SettingsOnlyProvider(ISettingsService settings) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(ISettingsService) ? settings : null;
     }
 
     [Theory]
@@ -359,6 +357,7 @@ public sealed class DisplayAccessTests : IDisposable
     [InlineData("/private/tmp/launchd/org.xquartz:0")]
     [InlineData(":0/../../etc/passwd")]
     [InlineData(":0\n")]
+    [InlineData(":99999999999")]
     [InlineData(":")]
     [InlineData("wayland-0")]
     [InlineData("")]
@@ -481,6 +480,7 @@ public sealed class DisplayAccessTests : IDisposable
     [InlineData("Authorization required, but no authorization protocol specified\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
     [InlineData("No protocol specified\n\nThis application failed to start because no Qt platform plugin could be initialized.\n", 134, true)]
     [InlineData("No protocol specified\nGtk-WARNING **: cannot open display: :0\n", 1, true)]
+    [InlineData("No protocol specified\nqt.qpa.xcb: could not connect to display :0\n", 1, true)]
     [InlineData("Invalid MIT-MAGIC-COOKIE-1 key\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
     [InlineData("Client is not authorized to connect to Server\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
     [InlineData("Could not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, false)]
@@ -495,6 +495,19 @@ public sealed class DisplayAccessTests : IDisposable
         var error = Assert.Single(run.Feedback.Errors);
         Assert.Equal(refused, error.Contains("xhost +si:localuser:$(id -un)", StringComparison.Ordinal));
         Assert.Equal(!refused, error.Contains("SELinux", StringComparison.Ordinal));
+    }
+
+    // Such a run got no display, so a hint about the one it got would be wrong.
+    [Fact]
+    public async Task WindowThatDoesNotOpenWithoutTheDisplay_GetsNoHint()
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+
+        var run = await RunAsync(Command("gtkwave", "top.vcd"), LinuxWith(":0"), on: false, output: "Could not initialize GTK!  Is DISPLAY env var/xhost set?\n", inBackground: true);
+
+        AssertGetsNothingOfTheHost(run);
+        Assert.Empty(run.Feedback.Errors);
     }
 
     // The X server was reached, so neither xhost nor SELinux has to do with it.
@@ -523,6 +536,17 @@ public sealed class DisplayAccessTests : IDisposable
         var error = Assert.Single(run.Feedback.Errors);
         Assert.Contains($"gtkwave exited with code {exitCode}", error, StringComparison.Ordinal);
         Assert.EndsWith(output.Trim(), error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GraphicalToolThatFailsInTheBackground_IsToldWithItsLastTenLines()
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+
+        var run = await RunAsync(Command("gtkwave", "top.vcd"), LinuxWith(":0"), output: string.Concat(Enumerable.Range(1, 30).Select(i => $"line {i}\n")), exitCode: 1, inBackground: true);
+
+        Assert.Equal(Enumerable.Range(21, 10).Select(i => $"line {i}"), Assert.Single(run.Feedback.Errors).Split('\n').Skip(1));
     }
 
     // OneWare Studio passes on the name of a waveform as it is, and these are refused before the run begins.
@@ -621,69 +645,19 @@ public sealed class DisplayAccessTests : IDisposable
         return [.. DockerCommandBuilder.BuildContainerParameters("img", command, null!, null, null, (_, _) => { }, display: display, notice: notices.Add).Env];
     }
 
-    // The variables of a project choose none of the code that gets the display: neither what the shell and the dynamic
-    // loader run first nor the modules that the libraries of a window load, nor the program GTKWave opens a source file with.
-    [Theory]
-    [InlineData("PATH")]
-    [InlineData("CDPATH")]
-    [InlineData("ENV")]
-    [InlineData("PS4")]
-    [InlineData("SHELLOPTS")]
-    [InlineData("GCONV_PATH")]
-    [InlineData("LD_PRELOAD")]
-    [InlineData("LD_LIBRARY_PATH")]
-    [InlineData("LD_AUDIT")]
-    [InlineData("BASH_ENV")]
-    [InlineData("BASHOPTS")]
-    [InlineData("BASH_FUNC_dirname%%")]
-    [InlineData("PYTHONPATH")]
-    [InlineData("PERL5OPT")]
-    [InlineData("TCLLIBPATH")]
-    [InlineData("GTK_MODULES")]
-    [InlineData("GTK2_MODULES")]
-    [InlineData("GTK3_MODULES")]
-    [InlineData("GTK_PATH")]
-    [InlineData("GTK_EXE_PREFIX")]
-    [InlineData("GTK_IM_MODULE_FILE")]
-    [InlineData("GTK2_RC_FILES")]
-    [InlineData("GDK_PIXBUF_MODULE_FILE")]
-    [InlineData("GDK_PIXBUF_MODULEDIR")]
-    [InlineData("GIO_MODULE_DIR")]
-    [InlineData("GIO_EXTRA_MODULES")]
-    [InlineData("QT_PLUGIN_PATH")]
-    [InlineData("QT_QPA_PLATFORM_PLUGIN_PATH")]
-    [InlineData("QML_IMPORT_PATH")]
-    [InlineData("QML2_IMPORT_PATH")]
-    [InlineData("TK_LIBRARY")]
-    [InlineData("LIBGL_DRIVERS_PATH")]
-    [InlineData("LIBGL_DRIVERS_DIR")]
-    [InlineData("GBM_BACKENDS_PATH")]
-    [InlineData("__EGL_VENDOR_LIBRARY_DIRS")]
-    [InlineData("__EGL_VENDOR_LIBRARY_FILENAMES")]
-    [InlineData("__GLX_VENDOR_LIBRARY_NAME")]
-    [InlineData("__GLX_FORCE_VENDOR_LIBRARY_0")]
-    [InlineData("VK_DRIVER_FILES")]
-    [InlineData("VK_ADD_LAYER_PATH")]
-    [InlineData("HOME")]
-    [InlineData("XDG_CONFIG_HOME")]
-    [InlineData("XDG_CONFIG_DIRS")]
-    [InlineData("XDG_DATA_HOME")]
-    [InlineData("XDG_DATA_DIRS")]
-    [InlineData("GTKWAVE_EDITOR")]
-    // GTK and Qt connect to these buses when they open a display, and unixexec:path=... names a program that libdbus starts.
-    [InlineData("AT_SPI_BUS_ADDRESS")]
-    [InlineData("DBUS_SESSION_BUS_ADDRESS")]
-    public void VariableThatChoosesTheCode_IsNotPassedWithTheDisplay(string name)
+    // HostAccessTests names each variable of this kind.
+    [Fact]
+    public void VariablesThatChooseTheCode_AreNotPassedWithTheDisplay()
     {
+        const string envFile = "GTK_MODULES=/workspace/x\nQT_SCALE_FACTOR=2\nHOME=/workspace\n";
         var notices = new List<string>();
 
-        Assert.Equal(["QT_SCALE_FACTOR=2", "HOME=/tmp", "DISPLAY=:0"], EnvironmentFrom($"{name}=/workspace/x\nQT_SCALE_FACTOR=2\n", withDisplay: true, notices));
-        var notice = Assert.Single(notices);
-        Assert.Contains($": {name}.", notice, StringComparison.Ordinal);
-        Assert.DoesNotContain("/workspace/x", notice, StringComparison.Ordinal);
+        Assert.Equal(["QT_SCALE_FACTOR=2", "HOME=/tmp", "DISPLAY=:0"], EnvironmentFrom(envFile, withDisplay: true, notices));
+        Assert.Contains("access to the display: GTK_MODULES, HOME.", Assert.Single(notices), StringComparison.Ordinal);
+        Assert.DoesNotContain("/workspace", notices[0], StringComparison.Ordinal);
 
         // Without the display, every variable reaches the tool as before.
-        Assert.Contains($"{name}=/workspace/x", EnvironmentFrom($"{name}=/workspace/x\n", withDisplay: false, notices));
+        Assert.Equal(["GTK_MODULES=/workspace/x", "QT_SCALE_FACTOR=2", "HOME=/workspace"], EnvironmentFrom(envFile, withDisplay: false, notices));
         Assert.Single(notices);
     }
 
@@ -801,6 +775,7 @@ public sealed class DisplayAccessTests : IDisposable
 
         AssertRefused(new HostConfig { Mounts = [Socket(readOnly: true)] }, null);
         AssertRefused(new HostConfig { Mounts = [Socket(readOnly: false)] }, display);
+        AssertRefused(new HostConfig { Mounts = [new Mount { Type = "volume", Source = display.HostPath, Target = display.ContainerPath, ReadOnly = true }] }, display);
         AssertRefused(new HostConfig { Devices = [new DeviceMapping { PathOnHost = "/dev/dri" }] }, display);
         AssertRefused(new HostConfig { DeviceCgroupRules = ["c 226:* rw"] }, display);
     }
