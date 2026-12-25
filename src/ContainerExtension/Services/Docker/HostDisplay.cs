@@ -32,14 +32,22 @@ internal sealed partial class HostDisplay
     private static readonly string[] NoWindowReports =
         ["Could not initialize GTK", "cannot open display", "no Qt platform plugin could be initialized", "could not connect to display"];
 
-    // The words with which an X server, a newer and an older one, refuses a program that shows no login cookie. The tool's
-    // own report is the same when the system blocks the socket and the X server is never reached.
-    private static readonly string[] RefusalsByTheServer = ["Authorization required", "No protocol specified"];
+    // The words with which an X server, a newer and an older one, refuses a program that shows no login cookie, and one
+    // that shows a wrong one, as with an XAUTHORITY in the project's .env file. With xhost it admits both by their user.
+    // The tool's own report is the same when the system blocks the socket and the X server is never reached.
+    private static readonly string[] RefusalsByTheServer =
+        ["Authorization required", "No protocol specified", "Invalid MIT-MAGIC-COOKIE-1 key", "Client is not authorized to connect to Server"];
+
+    private const string NoRoomInTheServer = "Maximum number of clients reached";
 
     internal const string NotAdmittedHint =
         "[Docker SDK] The tool got the display but could not open a window on it, because the X server does not admit it. " +
         "To admit programs of your own user, and nobody else, run this once in a terminal and start the tool again: " +
         "xhost +si:localuser:$(id -un). Do not use 'xhost +', which opens your screen to everyone.";
+
+    internal const string NoRoomHint =
+        "[Docker SDK] The tool got the display but could not open a window on it, because the X server already serves as many programs as it admits. " +
+        "Close other windows and start the tool again.";
 
     internal const string BlockedHint =
         "[Docker SDK] The tool got the display but could not open a window on it, although the X server reported no refusal. " +
@@ -149,11 +157,15 @@ internal sealed partial class HostDisplay
     /// </summary>
     internal static string? HintFor(string? output)
     {
-        bool Holds(string[] words) => Array.Exists(words, word => output?.Contains(word, StringComparison.OrdinalIgnoreCase) == true);
+        bool Holds(params string[] words) => Array.Exists(words, word => output?.Contains(word, StringComparison.OrdinalIgnoreCase) == true);
 
         if (!Holds(NoWindowReports))
         {
             return null;
+        }
+        if (Holds(NoRoomInTheServer))
+        {
+            return NoRoomHint;
         }
         return Holds(RefusalsByTheServer) ? NotAdmittedHint : BlockedHint;
     }

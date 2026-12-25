@@ -86,8 +86,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     private readonly ConcurrentQueue<Services.Docker.DockerConnectionFactory.Connection> _replacedConnections = new();
 
     /// <summary>
-    /// Where a foreground run's output and errors go when the caller passes no handler for them.
-    /// Replaceable so tests can observe it without a running host.
+    /// Where a foreground run's output and errors go when the caller passes no handler for them, and where a graphical
+    /// tool in the background reports. Replaceable so tests can observe it without a running host.
     /// </summary>
     internal IHostRunFeedback HostFeedback { get; set; }
 
@@ -1041,14 +1041,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return UsbHost.NodeGroups();
     }
 
-    // The display for a run that opens a window while the setting is on, else null. Where the setting has no effect, the
-    // run goes on without a display, as with the setting off, and the output window says why.
-    private async Task<DisplaySocket?> ResolveDisplayAsync(ToolCommand command, CancellationToken ct)
+    // The display for a run that opens a window while the setting is on. Where the setting has no effect, the run goes on
+    // without a display, as with the setting off, and the output window says why.
+    private async Task<DisplaySocket?> ResolveDisplayAsync(CancellationToken ct)
     {
-        if (!HostDisplay.IsWantedBy(command, _settingsService))
-        {
-            return null;
-        }
         if (await ReasonEngineIsElsewhereAsync(ct).ConfigureAwait(false) is { } reason)
         {
             HostFeedback.WriteNotice($"[Docker SDK] {ContainerExtensionModule.DisplayAccessSettingTitle} has no effect here: {reason}.", Brushes.DarkOrange);
@@ -1057,11 +1053,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return await Display.ResolveAsync(Services.Docker.DaemonEndpointValidator.CachedUid, ct).ConfigureAwait(false);
     }
 
-    // OneWare starts GTKWave in the background and without handlers, so why no window opens would show nowhere.
-    private bool IsUnheardGraphicalRun(ToolCommand command) =>
-        command.ErrorHandler == null && HostDisplay.IsWantedBy(command, _settingsService);
-
-    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders, IReadOnlyList<string>? usbGroups, DisplaySocket? display)
+    private CreateContainerParameters BuildContainerParameters(string image, ToolCommand command, Services.Docker.DockerCommandBuilder.ContainerMount? mount, bool? workspaceAccess, OutputFolders outputFolders, IReadOnlyList<string>? usbGroups, DisplaySocket? display, Action<string> notice)
     {
         var sysInfo = ConnectionProvider.CachedSystemInfo;
         double? remoteCpuCores = sysInfo?.NCPU;
@@ -1079,18 +1071,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
           mount,
           outputFolders,
           usbGroups,
-          message =>
-          {
-              // A graphical tool in the background has no handler that could show the line.
-              if (IsUnheardGraphicalRun(command))
-              {
-                  HostFeedback.WriteNotice(message, Brushes.DarkOrange);
-              }
-              else
-              {
-                  SafeInvoke(() => (command.OutputHandler ?? command.ErrorHandler)?.Invoke(message));
-              }
-          },
+          notice,
           display);
     }
 
@@ -1154,7 +1135,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     }
 
     // The container run itself. Background runs call it directly: like the native strategy's background
-    // processes, they write nothing to the host on their own, and no handler verdict decides their result.
+    // processes, they write nothing to the host on their own, except for a graphical tool that nobody listens
+    // to, and no handler verdict decides their result.
     private async Task<(bool success, string output)> ExecuteCoreAsync(ToolCommand command, CancellationToken cancellationToken,
         HandlerVerdict? verdict = null, RunOutcome? outcome = null)
     {
@@ -1167,6 +1149,24 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             activity?.SetTag("tool.executable", System.IO.Path.GetFileNameWithoutExtension(command.Executable ?? string.Empty));
         }
 
+        // Decided once for the whole run: a window can stay open for hours, and the setting can change meanwhile.
+        var wantsDisplay = HostDisplay.IsWantedBy(command, _settingsService);
+        // OneWare starts GTKWave in the background and without handlers, so why no window opens would show nowhere.
+        // What a graphical tool has no handler for goes to the output window instead.
+        void Tell(Func<string, bool>? handler, Action<string> tellHost, string line) => SafeInvoke(() =>
+        {
+            if (handler != null)
+            {
+                handler(line);
+            }
+            else if (wantsDisplay)
+            {
+                tellHost(line);
+            }
+        });
+        void TellError(string line) => Tell(command.ErrorHandler, HostFeedback.WriteError, line);
+        void TellNotice(string line) => Tell(command.OutputHandler ?? command.ErrorHandler, text => HostFeedback.WriteNotice(text, Brushes.DarkOrange), line);
+
         // Validate the command before awaiting daemon initialization. These checks are cheap and
         // daemon-independent; running them first rejects a malformed command immediately instead of
         // first blocking on EnsureInitializedAsync, which — on a host with no reachable daemon — waits
@@ -1174,7 +1174,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         // The host shows what the error handler gets, not the returned text, so a refusal goes to both.
         (bool success, string output) Refuse(string reason)
         {
-            SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Error] {reason}"));
+            TellError($"[Docker SDK Error] {reason}");
             return (false, reason);
         }
 
@@ -1426,7 +1426,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 await Services.Docker.DaemonEndpointValidator.EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
             }
 
-            var display = await ResolveDisplayAsync(command, ct).ConfigureAwait(false);
+            var display = wantsDisplay ? await ResolveDisplayAsync(ct).ConfigureAwait(false) : null;
 
             _console.SdkLog(command, $"[Docker SDK] Resolving image for tool '{executable}'...", RankInfo);
             (image, var imageSource) = ResolveImage(command);
@@ -1436,7 +1436,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Building container parameters...", RankInfo);
             var usbGroups = await ResolveUsbGroupsAsync(executable, ct).ConfigureAwait(false);
             // Building the parameters also runs the bind check, before any output folder is created.
-            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders, usbGroups, display);
+            var createParams = BuildContainerParameters(image, command, mount, workspaceAccess, outputFolders, usbGroups, display, TellNotice);
 
             _console.SdkLog(command, $"[Docker SDK] Cmd = [{string.Join(", ", createParams.Cmd ?? [])}]", RankInfo);
             _console.SdkLog(command, $"[Docker SDK] WorkingDir = {createParams.WorkingDir}, Binds = [{string.Join(", ", createParams.HostConfig?.Binds ?? [])}]", RankInfo);
@@ -1487,7 +1487,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 if (timeoutMinutes > 0 && timeoutCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
                 {
                     errorMessage = $"Execution timed out after {timeoutMinutes:N0} minute(s).";
-                    SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK] {errorMessage}"));
+                    TellError($"[Docker SDK] {errorMessage}");
                 }
                 outcome?.RecordCancellation();
                 return (false, result.output);
@@ -1497,10 +1497,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             {
                 SafeInvoke(() => HostFeedback.WriteError(hint));
             }
-            else if (exitCode != 0 && IsUnheardGraphicalRun(command))
+            else if (exitCode != 0 && wantsDisplay && command.ErrorHandler == null)
             {
                 var lastLines = result.output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(10);
-                SafeInvoke(() => HostFeedback.WriteError(string.Join('\n', lastLines.Prepend(RunReport.ExitedWith(command, exitCode)))));
+                TellError(string.Join('\n', lastLines.Prepend(RunReport.ExitedWith(command, exitCode))));
             }
 
             _console.SdkLog(command, $"[Docker SDK] Container finished. Exit code: {exitCode}", RankInfo);
@@ -1518,7 +1518,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
               : "Operation cancelled.";
             // ExecuteAsync reports a cancellation to the host; only a timeout needs a line saying why the run stopped.
             if (timedOut)
-                SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK] {errorMessage}"));
+                TellError($"[Docker SDK] {errorMessage}");
             else
                 _console.SdkLog(command, $"[Docker SDK] {errorMessage}", RankInfo);
             return (false, "Cancelled");
@@ -1528,11 +1528,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             errorMessage = ScrubUserPaths(ex.Message);
             var namedPipe = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
             var err = ScrubUserPaths($"[Docker SDK Error] {ex.GetType().Name}: {ex.Message}") + FailureHints(ex, image, namedPipe);
-            if (IsUnheardGraphicalRun(command))
-            {
-                HostFeedback.WriteError(err);
-            }
-            SafeInvoke(() => command.ErrorHandler?.Invoke(err));
+            TellError(err);
             var friendlyEx = new DockerExecutionException(errorMessage, ex);
             ContainerTelemetry.TrackError("DockerExecutionStrategy", $"ExecuteAsync failed for '{executable}'", friendlyEx);
             return (false, errorMessage);

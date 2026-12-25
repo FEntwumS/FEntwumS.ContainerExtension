@@ -11,8 +11,8 @@ namespace ContainerExtension.UnitTests;
 /// <c>GET /_ping</c> with <c>OK</c> and any other request with 404, closes each connection after its answer and
 /// records the path of every request. With <see cref="OnImageInspect"/> set, it also answers the inspection of an
 /// image, as if the image were present, after running that action. <see cref="OnContainerCreate"/> lets a test hold
-/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once. With
-/// <see cref="SystemInfo"/> set, it answers <c>GET /info</c>.
+/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once, unless
+/// <see cref="OnContainerWait"/> holds the end back. With <see cref="SystemInfo"/> set, it answers <c>GET /info</c>.
 /// </summary>
 internal sealed class DockerDaemonDouble : IDisposable
 {
@@ -54,6 +54,9 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
+
+    /// <summary>When set, runs before the answer to the request that waits for the end of a container.</summary>
+    public Action? OnContainerWait { get; set; }
 
     /// <summary>What each container prints to stdout.</summary>
     public string Output { get; set; } = "done\n";
@@ -198,6 +201,7 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
+                OnContainerWait?.Invoke();
                 return JsonAnswer("200 OK", $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
                 return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");

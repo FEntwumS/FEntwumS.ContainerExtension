@@ -66,8 +66,9 @@ internal static class HostAccess
 
     /// <summary>
     /// Adds the display's socket to the request, read-only, which keeps a program from replacing the socket and not from
-    /// connecting to it. A mount of the type bind fails when the socket is missing, where a bind in the form
-    /// source:target would create a folder in its place, and no X server could start on that display again.
+    /// connecting to it. Docker fails a mount of the type bind when the socket is missing, where it would create a folder
+    /// in its place for a bind in the form source:target, and no X server could start on that display again. Podman
+    /// creates the folder for both; the check of the socket right before the container is created keeps that moment short.
     /// </summary>
     internal static void GrantDisplay(HostConfig hostConfig, DisplaySocket display)
     {

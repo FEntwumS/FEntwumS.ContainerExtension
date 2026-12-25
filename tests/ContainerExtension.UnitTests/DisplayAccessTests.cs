@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using ContainerExtension.Services.Docker;
@@ -89,7 +90,7 @@ public sealed class DisplayAccessTests : IDisposable
     }
 
     // Runs the command against the stand-in daemon. The setting is left unset when it is null, as in a new installation.
-    private static async Task<Run> RunAsync(ToolCommand command, HostDisplay display, bool? on = true, string output = "done\n", int exitCode = 0, bool inBackground = false, Action? whileTheImageIsChecked = null, HostEngine? engine = null)
+    private static async Task<Run> RunAsync(ToolCommand command, HostDisplay display, bool? on = true, string output = "done\n", int exitCode = 0, bool inBackground = false, Action? whileTheImageIsChecked = null, HostEngine? engine = null, Action<ISettingsService>? whileTheWindowIsOpen = null, double timeoutMinutes = 0)
     {
         var ct = TestContext.Current.CancellationToken;
         var port = DockerDaemonDouble.FreePort();
@@ -102,8 +103,10 @@ public sealed class DisplayAccessTests : IDisposable
         daemon.ExitCode = exitCode;
         daemon.SystemInfo = $"{{\"KernelVersion\":\"{Kernel}\"}}";
         using var provider = new E2ETestServiceProvider();
+        daemon.OnContainerWait = () => whileTheWindowIsOpen?.Invoke(provider.SettingsService);
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.TimeoutSetting, timeoutMinutes);
         if (on is { } value)
         {
             provider.SettingsService.SetSettingValue(ContainerExtensionModule.DisplayAccessSetting, value);
@@ -322,6 +325,7 @@ public sealed class DisplayAccessTests : IDisposable
         var setting = Assert.IsType<CheckBoxSetting>(settings.Registered.GetValueOrDefault(ContainerExtensionModule.DisplayAccessSetting));
         Assert.Equal(SettingTitle, setting.Title);
         Assert.Equal(false, setting.Value);
+        Assert.Contains("read the keys typed into other X11 windows, and see and control these windows", setting.HoverDescription, StringComparison.Ordinal);
         Assert.Contains("images and projects you trust", setting.HoverDescription, StringComparison.Ordinal);
     }
 
@@ -471,11 +475,14 @@ public sealed class DisplayAccessTests : IDisposable
     }
 
     // What GTKWave and nextpnr print in the toolchain image when they get no window. GTKWave then ends with exit code 0 and
-    // nextpnr with 134. Without a word of the X server's refusal the system blocks the socket, and xhost would not help.
+    // nextpnr with 134. Without a word of the X server's refusal the system blocks the socket, and xhost would not help. A
+    // server that refuses the cookie of an XAUTHORITY in the .env file still admits the program by its user.
     [Theory]
     [InlineData("Authorization required, but no authorization protocol specified\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
     [InlineData("No protocol specified\n\nThis application failed to start because no Qt platform plugin could be initialized.\n", 134, true)]
     [InlineData("No protocol specified\nGtk-WARNING **: cannot open display: :0\n", 1, true)]
+    [InlineData("Invalid MIT-MAGIC-COOKIE-1 key\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
+    [InlineData("Client is not authorized to connect to Server\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, true)]
     [InlineData("Could not initialize GTK!  Is DISPLAY env var/xhost set?\n", 0, false)]
     [InlineData("This application failed to start because no Qt platform plugin could be initialized.\n", 134, false)]
     public async Task WindowThatDoesNotOpen_LeadsToXhost_OnlyWhenTheServerRefuses(string output, int exitCode, bool refused)
@@ -488,6 +495,17 @@ public sealed class DisplayAccessTests : IDisposable
         var error = Assert.Single(run.Feedback.Errors);
         Assert.Equal(refused, error.Contains("xhost +si:localuser:$(id -un)", StringComparison.Ordinal));
         Assert.Equal(!refused, error.Contains("SELinux", StringComparison.Ordinal));
+    }
+
+    // The X server was reached, so neither xhost nor SELinux has to do with it.
+    [Fact]
+    public void ServerWithoutRoom_IsNamedAsTheReason()
+    {
+        var hint = HostDisplay.HintFor("Maximum number of clients reached\n\nCould not initialize GTK!  Is DISPLAY env var/xhost set?\n");
+
+        Assert.Contains("already serves as many programs as it admits", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("xhost", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("SELinux", hint, StringComparison.Ordinal);
     }
 
     // A run in the background has no handler, so its exit code and its last words have to reach the output window.
@@ -505,6 +523,52 @@ public sealed class DisplayAccessTests : IDisposable
         var error = Assert.Single(run.Feedback.Errors);
         Assert.Contains($"gtkwave exited with code {exitCode}", error, StringComparison.Ordinal);
         Assert.EndsWith(output.Trim(), error, StringComparison.Ordinal);
+    }
+
+    // OneWare Studio passes on the name of a waveform as it is, and these are refused before the run begins.
+    [Theory]
+    [InlineData("wave;1.fst")]
+    [InlineData("a&&b.fst")]
+    public async Task RefusedArgument_OfARunInTheBackground_IsTold(string waveform)
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+
+        var run = await RunAsync(Command("gtkwave", waveform), LinuxWith(":0"), inBackground: true);
+
+        Assert.Null(run.Request);
+        Assert.Contains($"command separators detected in argument: {waveform}", Assert.Single(run.Feedback.Errors), StringComparison.Ordinal);
+    }
+
+    // The timeout closes the window, or ends the run while its image is still being fetched. 0.01 minutes are 0.6 s.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Timeout_OfARunInTheBackground_IsTold(bool whileTheWindowIsOpen)
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+        static void Wait() => Thread.Sleep(1500);
+
+        var run = await RunAsync(Command("gtkwave", "top.fst"), LinuxWith(":0"), inBackground: true, timeoutMinutes: 0.01,
+            whileTheImageIsChecked: whileTheWindowIsOpen ? null : Wait, whileTheWindowIsOpen: _ => Wait());
+
+        Assert.Equal(whileTheWindowIsOpen, run.Request != null);
+        Assert.Contains("Execution timed out after", Assert.Single(run.Feedback.Errors), StringComparison.Ordinal);
+    }
+
+    // The guide says that a changed setting applies to the next run.
+    [Fact]
+    public async Task SettingTurnedOffWhileTheWindowIsOpen_DoesNotSilenceTheFailure()
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+
+        var run = await RunAsync(Command("gtkwave", "top.fst"), LinuxWith(":0"), exitCode: 139, inBackground: true,
+            whileTheWindowIsOpen: settings => settings.SetSettingValue(ContainerExtensionModule.DisplayAccessSetting, false));
+
+        Assert.Single(run.HostMounts!);
+        Assert.Contains("gtkwave exited with code 139", Assert.Single(run.Feedback.Errors), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -656,6 +720,33 @@ public sealed class DisplayAccessTests : IDisposable
         var notice = Assert.Single(run.Feedback.Notices);
         Assert.Contains("Not passed to 'gtkwave'", notice.Line, StringComparison.Ordinal);
         Assert.Contains(": HOME, BASH_ENV.", notice.Line, StringComparison.Ordinal);
+    }
+
+    // As with a programmer, the line is for the caller when one listens.
+    [Fact]
+    public async Task VariableThatIsNotPassed_IsNamedToTheCallerThatListens()
+    {
+        SkipOnWindows();
+        StartDisplay(0);
+        await File.WriteAllTextAsync(Path.Combine(_folder, ".env"), "PATH=/workspace/bin\n", TestContext.Current.CancellationToken);
+        var lines = new ConcurrentQueue<string>();
+        var command = new ToolCommand
+        {
+            Executable = "gtkwave",
+            ToolName = "gtkwave",
+            WorkingDirectory = _folder,
+            CommandArguments = [],
+            OutputHandler = line =>
+            {
+                lines.Enqueue(line);
+                return true;
+            },
+        };
+
+        var run = await RunAsync(command, LinuxWith(":0"), inBackground: true);
+
+        Assert.Contains(lines, line => line.Contains("Not passed to 'gtkwave'", StringComparison.Ordinal));
+        Assert.Empty(run.Feedback.Notices);
     }
 
     [Fact]
