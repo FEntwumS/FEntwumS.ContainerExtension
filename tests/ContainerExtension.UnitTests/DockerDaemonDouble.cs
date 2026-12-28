@@ -42,6 +42,12 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action? OnImageInspect { get; set; }
 
     /// <summary>
+    /// The images that are present, by the reference a request names, each with the platform it is for, such as
+    /// <c>linux/amd64</c>. The inspection of any other image follows <see cref="OnImageInspect"/>.
+    /// </summary>
+    public Dictionary<string, string> Images { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
     /// registry refuses can also come back as 200 with the error in a line of the body. When null, a pull gets 404.
     /// </summary>
@@ -144,7 +150,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                     await stream.FlushAsync(_stop.Token);
                     return;
                 }
-                var (status, body) = isImageInspect
+                var inspected = Images.Keys.FirstOrDefault(image => Uri.UnescapeDataString(path).EndsWith($"/images/{image}/json", StringComparison.Ordinal));
+                var (status, body) = inspected != null
+                    ? ("200 OK", ImageOf(Images[inspected]))
+                    : isImageInspect
                     ? ("200 OK", "{\"Id\":\"sha256:0\"}")
                     : OnImagePull is { } onImagePull && path.Contains("/images/create", StringComparison.Ordinal)
                     ? onImagePull(path)
@@ -163,6 +172,12 @@ internal sealed class DockerDaemonDouble : IDisposable
                 // The client went away or the double stopped; there is nobody left to answer.
             }
         }
+    }
+
+    private static string ImageOf(string platform)
+    {
+        var parts = platform.Split('/');
+        return $"{{\"Id\":\"sha256:0\",\"Os\":\"{parts[0]}\",\"Architecture\":\"{parts[1]}\",\"Variant\":\"{parts.ElementAtOrDefault(2)}\"}}";
     }
 
     private static byte[] JsonAnswer(string status, string body) => Encoding.UTF8.GetBytes(

@@ -2030,42 +2030,40 @@ public partial class DockerDiagnosticsView : UserControl
             }
         }, "Build the local FPGA toolchain Docker image from source"));
 
-        imageRow.Children.Add(CreateActionButton("Update All Images", async () =>
+        imageRow.Children.Add(CreateActionButton("Update Tool Images", async () =>
         {
             try
             {
-                Dispatcher.UIThread.Post(() =>
+                var images = await _strategy.FindUpdatableImagesAsync(CancellationToken.None);
+                if (images.Count == 0)
                 {
-                    _statusBannerText.Text = "Updating all local images...";
+                    ShowTemporaryStatus("No image of the tools can be updated: none is on this machine and on a registry.");
+                    return;
+                }
+                var list = string.Join("\n", images.Select(i => i.Platform is null ? i.Image : $"{i.Image} ({i.Platform})"));
+                if (!await ShowConfirmDialogAsync("Update Tool Images", $"Pull the newest version of these images, which the tools run in?\n\n{list}", "Update"))
+                {
+                    return;
+                }
+
+                // Shown until the next message, since a pull can take longer than a status line stays.
+                var (pulled, failed) = await _strategy.UpdateImagesAsync(images, message => Dispatcher.UIThread.Post(() =>
+                {
+                    _statusBannerText.Text = message;
                     ApplyBannerStyle(isError: false);
                     _statusBanner.IsVisible = true;
-                });
-
-                var result = await _strategy.UpdateAllImagesAsync(
-                    msg => Dispatcher.UIThread.Post(() =>
-                    {
-                        _statusBannerText.Text = $"Updating images: {msg}";
-                    }),
-                    CancellationToken.None
-                ).ConfigureAwait(false);
-
-                if (result.failed > 0)
-                {
-                    var names = result.failedImages.Count > 0 ? ": " + string.Join(", ", result.failedImages) : "";
-                    ShowTemporaryStatus($"Updated {result.pulled} image(s), {result.failed} failed{names}", isError: true);
-                }
-                else
-                {
-                    ShowTemporaryStatus($"Successfully updated {result.pulled} image(s)");
-                }
+                }), CancellationToken.None).ConfigureAwait(false);
+                ShowTemporaryStatus(
+                    failed.Count == 0 ? $"Pulled {pulled} image(s)" : $"Pulled {pulled} image(s), {failed.Count} failed: {string.Join(", ", failed)}",
+                    isError: failed.Count > 0);
                 _ = RefreshAllSafeAsync();
             }
             catch (Exception ex)
             {
-                ContainerTelemetry.TrackError("DockerDiagnosticsView", "Action_UpdateAllImages", ex);
+                ContainerTelemetry.TrackError("DockerDiagnosticsView", "Action_UpdateToolImages", ex);
                 ShowTemporaryError("Action failed", ex);
             }
-        }, "Re-pull all local images to their latest tags (cross-platform, no shell required)"));
+        }, "Lists the images that the tools run in and, once confirmed, pulls each one again for the platform it has"));
 
         imageRow.Children.Add(CreateActionButton("Prune All Images", async () =>
         {

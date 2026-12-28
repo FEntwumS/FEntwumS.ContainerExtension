@@ -1,18 +1,15 @@
 using System.Collections.Frozen;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using OneWare.Essentials.Services;
 
 namespace ContainerExtension.Services.Docker;
 
 /// <summary>
-/// Handles container image resolution, pulling, inspection, and pruning.
-/// Integrates with <see cref="ISettingsService"/> to respect pull policies (Always, IfNotPresent, Never).
+/// Lists the images of the engine for the dashboard, and updates, removes and prunes them.
 /// </summary>
 public sealed class DockerImageManager : IDisposable
 {
     private static readonly System.Diagnostics.ActivitySource ImageActivitySource = new("OneWare.ContainerExtension.Image");
-    private static readonly SemaphoreSlim PullSemaphore = new(2, 2);
     private static readonly SemaphoreSlim PruneSemaphore = new(1, 1);
     private static readonly FrozenDictionary<string, IDictionary<string, bool>> DanglingFilters =
         new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
@@ -21,16 +18,14 @@ public sealed class DockerImageManager : IDisposable
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly DockerClient _client;
-    private readonly ISettingsService _settingsService;
     private readonly SemaphoreSlim _listImagesSemaphore = new(1, 1);
 
-    // The pull/prune semaphores are static (process-lifetime); only the per-instance gate is owned here.
+    // The prune semaphore is static (process-lifetime); only the per-instance gate is owned here.
     public void Dispose() => _listImagesSemaphore.Dispose();
 
-    public DockerImageManager(DockerClient client, ISettingsService settingsService)
+    public DockerImageManager(DockerClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
     }
 
     private static bool CheckFreeDiskSpace(long requiredBytes, out string? errorMessage)
@@ -167,104 +162,66 @@ public sealed class DockerImageManager : IDisposable
         }
     }
 
-    // Whether Update All Images pulls a local tag. The project's own oss-cad-suite image is build-only (never
-    // published to a registry), so pulling it always fails; it is left out rather than surfacing a guaranteed
-    // "1 failed" on the recommended Build-Local-Image then Update-All path, under the name Podman gives it too.
-    internal static bool IsUpdateTarget(string? tag) =>
-        tag != null && !tag.Contains("<none>") && !tag.Contains("..") && !tag.Contains("\\")
-        && !ContainerExtensionModule.IsBuildOnlyImage(tag);
-
-    public async Task<(int pulled, int failed, IReadOnlyList<string> failedImages)> UpdateAllImagesAsync(Action<string>? progress = null, CancellationToken ct = default)
+    /// <summary>
+    /// The images among <paramref name="used"/> that Update Tool Images can pull again, each with the platform it has
+    /// here: those that are on this machine and come from a registry under a name that can move. The build-only
+    /// toolchain image is on none, and a digest always names the same image.
+    /// </summary>
+    internal async Task<IReadOnlyList<(string Image, string? Platform)>> FindUpdatableAsync(IEnumerable<string> used, CancellationToken ct)
     {
-        using var activity = ImageActivitySource.StartActivity("DockerImageManager.UpdateAllImages");
+        var found = new List<(string Image, string? Platform)>();
+        foreach (var image in used.Select(ImagePull.Reference).Distinct(StringComparer.Ordinal))
+        {
+            if (ContainerExtensionModule.IsBuildOnlyImage(image) || image.Contains('@', StringComparison.Ordinal))
+            {
+                continue;
+            }
+            try
+            {
+                var local = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
+                var parts = new[] { local.Os, local.Architecture, local.Variant }.Where(part => !string.IsNullOrEmpty(part));
+                found.Add((image, string.IsNullOrEmpty(local.Architecture) ? null : string.Join('/', parts)));
+            }
+            catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // Not on this machine: the first run that needs it pulls it.
+            }
+        }
+        return found;
+    }
 
+    /// <summary>Pulls each image again for its platform, and says how many came and which failed.</summary>
+    internal async Task<(int Pulled, IReadOnlyList<string> Failed)> UpdateAsync(
+        IReadOnlyList<(string Image, string? Platform)> images, Action<string>? progress, CancellationToken ct)
+    {
+        using var activity = ImageActivitySource.StartActivity("DockerImageManager.UpdateImages");
         if (!CheckFreeDiskSpace(1024 * 1024 * 1024, out var spaceError))
         {
-            progress?.Invoke($"[ERROR] Pull aborted: {spaceError}");
-            ContainerTelemetry.TrackError("DockerImageManager", "UpdateAllImagesAsync aborted due to low disk space", null, spaceError);
-            return (0, 1, Array.Empty<string>());
+            throw new DockerExecutionException($"Nothing was pulled. {spaceError}");
         }
 
+        var failed = new List<string>();
         try
         {
-            var images = await ListImagesAsync(ct).ConfigureAwait(false);
-            if (images == null || images.Count == 0)
+            foreach (var (image, platform) in images)
             {
-                return (0, 0, Array.Empty<string>());
-            }
-
-            var platform = ImagePull.PlatformOf(_settingsService);
-
-            var targets = new List<string>();
-            var processedImageIds = new HashSet<string>(images.Count, StringComparer.Ordinal);
-            foreach (var img in images)
-            {
-                if (img == null || img.RepoTags == null || !processedImageIds.Add(img.ID))
-                {
-                    continue;
-                }
-
-                foreach (var tag in img.RepoTags)
-                {
-                    if (IsUpdateTarget(tag))
-                    {
-                        targets.Add(tag);
-                    }
-                }
-            }
-
-            if (targets.Count == 0)
-            {
-                return (0, 0, Array.Empty<string>());
-            }
-
-            int pulledCount = 0;
-            int failedCount = 0;
-            var failedImages = new System.Collections.Concurrent.ConcurrentBag<string>();
-
-            var tasks = targets.Select(async targetTag =>
-            {
-                await PullSemaphore.WaitAsync(ct).ConfigureAwait(false);
+                progress?.Invoke($"Pulling {image}...");
                 try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    progress?.Invoke($"Pulling {targetTag}...");
-                    await ImagePull.PullAsync(_client, targetTag, platform, null, ct).ConfigureAwait(false);
-                    Interlocked.Increment(ref pulledCount);
+                    await ImagePull.PullAsync(_client, image, platform, null, ct).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
-                    throw;
+                    ContainerTelemetry.TrackError("DockerImageManager", $"The update of '{image}' failed", ex);
+                    failed.Add(image);
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    progress?.Invoke($"[ERROR] {ex.Message}");
-                    ContainerTelemetry.TrackError("DockerImageManager", $"Re-pull failed for '{targetTag}' due to connection loss or registry failure", ex);
-                    Interlocked.Increment(ref failedCount);
-                    failedImages.Add(targetTag);
-                }
-                finally
-                {
-                    PullSemaphore.Release();
-                }
-            });
-
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-            return (pulledCount, failedCount, failedImages.ToArray());
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            ContainerTelemetry.TrackError("DockerImageManager", "UpdateAllImagesAsync failed", ex);
-            return (0, 1, Array.Empty<string>());
+            }
         }
         finally
         {
             InvalidateCache();
         }
+        return (images.Count - failed.Count, failed);
     }
 
     public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)

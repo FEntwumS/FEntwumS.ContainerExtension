@@ -785,11 +785,43 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         await ImageManager.RemoveImageAsync(imageId, ct).ConfigureAwait(false);
     }
 
-    public async Task<(int pulled, int failed, IReadOnlyList<string> failedImages)> UpdateAllImagesAsync(Action<string>? progress = null, CancellationToken ct = default)
+    /// <summary>The images on this machine that the tools of OneWare run in, as far as a pull can renew them.</summary>
+    internal async Task<IReadOnlyList<(string Image, string? Platform)>> FindUpdatableImagesAsync(CancellationToken ct = default)
+    {
+        // Read before the first await, on the thread of the caller: OneWare changes the list of tools on the UI thread.
+        var used = ImagesOfTheTools();
+        await EnsureConnectedAsync(ct).ConfigureAwait(false);
+        return await ImageManager.FindUpdatableAsync(used, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<(int Pulled, IReadOnlyList<string> Failed)> UpdateImagesAsync(
+        IReadOnlyList<(string Image, string? Platform)> images, Action<string>? progress = null, CancellationToken ct = default)
     {
         ThrowIfDisposed();
         await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ImageManager.UpdateAllImagesAsync(progress, ct).ConfigureAwait(false);
+        return await ImageManager.UpdateAsync(images, progress, ct).ConfigureAwait(false);
+    }
+
+    // The image that a run of each tool takes, and the default one. A tool whose plugin declares no valid image has
+    // none; its run says so.
+    private HashSet<string> ImagesOfTheTools()
+    {
+        var images = new HashSet<string>(StringComparer.Ordinal) { GetDefaultImage() };
+        if (_serviceProvider.GetService(typeof(IToolService)) is IToolService toolService)
+        {
+            foreach (var tool in toolService.GetAllTools())
+            {
+                try
+                {
+                    images.Add(ResolveImage(new ToolCommand { ToolName = tool.Key, CommandArguments = [] }).Image);
+                }
+                catch (DockerExecutionException)
+                {
+                    // Reported by the run of the tool.
+                }
+            }
+        }
+        return images;
     }
 
     public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)

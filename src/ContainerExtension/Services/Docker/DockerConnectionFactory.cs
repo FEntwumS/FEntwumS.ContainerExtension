@@ -204,7 +204,7 @@ internal static partial class DockerConnectionFactory
 
             client = config.CreateClient(apiVersion);
             connectionProvider = new DockerConnectionProvider(client);
-            var imageManager = new DockerImageManager(client, settings);
+            var imageManager = new DockerImageManager(client);
             var containerManager = new DockerContainerManager(client);
 
             return new Connection(runtime, uri, client, connectionProvider, imageManager, containerManager) { DaemonAnswered = daemonAnswered, SocketSetting = customSocket };

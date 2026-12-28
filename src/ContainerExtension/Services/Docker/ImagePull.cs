@@ -5,7 +5,7 @@ using OneWare.Essentials.Services;
 namespace ContainerExtension.Services.Docker;
 
 /// <summary>
-/// The one way the extension asks the daemon's API for an image: for a run, at the start and for Update All Images.
+/// The one way the extension asks the daemon's API for an image: for a run, at the start and for Update Tool Images.
 /// </summary>
 internal static class ImagePull
 {
