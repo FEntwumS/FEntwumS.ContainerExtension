@@ -695,124 +695,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         public string? ErrorMessage;
     }
 
-    internal static bool IsTargetingEmptyGhdlLibrary(ToolCommand command)
-    {
-        var exe = command.Executable ?? command.ToolName ?? "";
-        if (!exe.Contains("ghdl", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (command.Arguments == null)
-        {
-            return false;
-        }
-
-        var args = command.Arguments.ToList();
-        bool isElabOrMakeOrRun = args.Any(a => a != null && (a.Equals("-m", StringComparison.Ordinal) || a.Equals("-e", StringComparison.Ordinal) || a.Equals("-r", StringComparison.Ordinal)));
-        if (!isElabOrMakeOrRun || Services.Docker.DockerCommandBuilder.GhdlReadsSourceFiles(args))
-        {
-            return false;
-        }
-
-        string? libraryName = null;
-        for (int i = 0; i < args.Count; i++)
-        {
-            var a = args[i];
-            if (a == null) continue;
-
-            if (a.StartsWith("--work=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("-work=", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = a.Split('=', 2);
-                if (parts.Length > 1)
-                {
-                    var val = parts[1].Replace('\\', '/').TrimEnd('/');
-                    libraryName = Path.GetFileName(val);
-                }
-                break;
-            }
-            if ((a.Equals("--work", StringComparison.OrdinalIgnoreCase) || a.Equals("-work", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Count)
-            {
-                var val = args[i + 1]?.Replace('\\', '/').TrimEnd('/');
-                if (val != null)
-                {
-                    libraryName = Path.GetFileName(val);
-                }
-                break;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(libraryName))
-        {
-            return false;
-        }
-
-        string? workdir = null;
-        for (int i = 0; i < args.Count; i++)
-        {
-            var a = args[i];
-            if (a == null) continue;
-
-            if (a.StartsWith("--workdir=", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = a.Split('=', 2);
-                if (parts.Length > 1)
-                {
-                    workdir = parts[1];
-                }
-                break;
-            }
-            if (a.Equals("-P", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
-            {
-                workdir = args[i + 1];
-                break;
-            }
-            if (a.StartsWith("-P", StringComparison.OrdinalIgnoreCase) && a.Length > 2)
-            {
-                workdir = a[2..];
-                break;
-            }
-        }
-
-        var baseDir = string.IsNullOrWhiteSpace(command.WorkingDirectory) ? Directory.GetCurrentDirectory() : command.WorkingDirectory;
-        var targetDir = baseDir;
-        if (!string.IsNullOrWhiteSpace(workdir))
-        {
-            targetDir = Path.IsPathRooted(workdir) ? workdir : Path.GetFullPath(Path.Combine(baseDir, workdir));
-        }
-
-        if (!Directory.Exists(targetDir))
-        {
-            return false;
-        }
-
-        try
-        {
-            var files = Directory.GetFiles(targetDir, $"{libraryName}-obj*.cf");
-            if (files.Length > 0)
-            {
-                bool allEmpty = true;
-                foreach (var file in files)
-                {
-                    var info = new FileInfo(file);
-                    if (info.Exists && info.Length > 4)
-                    {
-                        allEmpty = false;
-                        break;
-                    }
-                }
-                return allEmpty;
-            }
-        }
-        catch
-        {
-            // Fallback
-        }
-
-        return false;
-    }
-
-
     public async ValueTask<bool> PingAsync(CancellationToken ct = default)
     {
         ThrowIfDisposed();
@@ -1161,12 +1043,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             // prologue (which reads it outside any try) ran. Return a cancelled result rather than
             // letting an ObjectDisposedException/OperationCanceledException escape ExecuteAsync unhandled.
             return (false, string.Empty);
-        }
-
-        if (IsTargetingEmptyGhdlLibrary(command))
-        {
-            _console.SdkLog(command, "[Docker SDK] Bypassing GHDL make/elaboration on empty library targeting to prevent compilation failures.", RankInfo);
-            return (true, string.Empty);
         }
 
         var stopwatch = Stopwatch.StartNew();

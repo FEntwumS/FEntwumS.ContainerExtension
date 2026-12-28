@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With a rootless engine, such as rootless Podman, a tool can write into the project from the first run on. Previously, until the Container Dashboard had been opened, a run used the user and group IDs of the host, and a rootless engine does not let a container with those IDs write there. A **CPU Cores Limit** above the number of processors the engine has is now also lowered to that number from the first run on.
+- `ghdl -m`, `-e` and `-r` always run and report GHDL's own output and exit code, as a native run does. Previously, a call whose library held no unit yet was not run at all and counted as successful. A project whose `GHDL_Libraries` names a library without any source file can therefore stop at that library now; take it off the list.
 
 ## [1.2.9] - 2026-12-22
 
