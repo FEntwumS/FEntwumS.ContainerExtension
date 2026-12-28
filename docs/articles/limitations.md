@@ -61,9 +61,19 @@ the source: a malicious or compromised registry could otherwise name an arbitrar
 A consequence by design is that split-auth private registries, where the token service lives on a
 different host than the registry endpoint, are not supported for credential forwarding. The image
 browser falls back to unauthenticated access for such registries. This is a security boundary,
-not a deficiency: pulling and running a fully qualified private image through the execution strategy
-itself is unaffected, since that path delegates to the configured engine and its native credential
-store.
+not a deficiency.
+
+## A run does not log in to a registry
+
+A run pulls a missing image through the engine's API, as do the pull at the start of OneWare Studio and
+**Update Tool Images**. Docker leaves the login to the client of that API
+([Docker Engine API](https://docs.docker.com/reference/api/engine/)), and the extension sends none. A
+registry that asks for a login therefore refuses such a pull, also after `docker login`.
+
+Pull a private image before the run, with the command line, which sends the login that `docker login`
+has stored. **Pull Image** in the Container Dashboard does this for the **Default Toolchain Image**, and
+`docker pull <image>` in a terminal for the image of a single tool. With the **Image Pull Policy**
+`if-not-present`, the default, the run then uses the image that is there.
 
 ## A folder with a colon in its path cannot be mounted
 

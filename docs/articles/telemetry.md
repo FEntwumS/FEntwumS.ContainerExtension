@@ -85,7 +85,10 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 1. Check internet connectivity
 2. Verify the image name is correct: `docker pull hdlc/ghdl:yosys`
-3. For private registries, run `docker login` first
+3. A run does not use the login of `docker login`. For an image of a private registry, run `docker login`
+   and then **Pull Image** in the Container Dashboard, which pulls the Default Toolchain Image, or
+   `docker pull <image>` for the image of a single tool (see
+   [Limitations](limitations.md#a-run-does-not-log-in-to-a-registry))
 4. Try setting **Image Pull Policy** to `always` to force a fresh pull of a registry image; the build-only
    default image is never pulled, so rebuild it with Build Local Image instead
 

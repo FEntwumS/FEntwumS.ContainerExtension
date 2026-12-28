@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - The README says that the image fixes the versions of the tools, instead of promising identical behavior on every machine.
+- The limitations guide and the troubleshooting guide say that a run does not use the login of `docker login`, and how to pull an image of a private registry before the run. Previously, they said that such a pull works.
 - The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
 
 ## [1.2.9] - 2026-12-22
