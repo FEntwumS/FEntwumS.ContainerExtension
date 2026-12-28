@@ -9,7 +9,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 | Setting | Type | Default | Description |
 | ------- | ---- | ------- | ----------- |
 | Container Runtime Path | File Path | *(empty)* | Absolute path to the `docker` or `podman` CLI that the dashboard's terminal commands and the copied `docker run` commands use; empty means `docker` from the `PATH`. The commands quote a path that needs quoting for the host's shell: in single quotes for the POSIX shell on Linux and macOS, and on Windows in single quotes after the call operator `&` for PowerShell, the terminal that OneWare Studio opens there. So a path with spaces, backslashes or parentheses, such as `C:\Program Files\Docker\Docker\resources\bin\docker.exe`, is accepted and handed to the shell as one quoted word. This quoting is checked by tests on macOS and follows from the code; it has not been run on Windows or in Windows PowerShell 5.1. These commands refuse a path that holds a character that a shell would interpret, such as `;`, `$` or a quote, although the setting accepts it. A changed path applies to the next command. The terminal commands name the engine that the runs use with `--host`, so a context of the CLI does not lead them to another one; the copied commands leave the engine to the CLI. Runs do not use the path: they reach the daemon through its socket or pipe; under a path that the commands refuse, a run is recorded without its command |
-| Custom Daemon Socket | Text (validated) | *(auto-detect)* | Overrides `DOCKER_HOST`. Accepts `unix://`, `tcp://`, `npipe://`. A changed address applies to the next run |
+| Custom Daemon Socket | Text (validated) | *(auto-detect)* | Overrides `DOCKER_HOST`. Accepts `unix://`, `tcp://`, `npipe://`. A changed address applies to the next run. The engine has to run on this machine or in a virtual machine that shares its folders: one on another machine does not see the project (see [Limitations](limitations.md#an-engine-on-another-machine-does-not-see-the-project)) |
 
 ### Image Management
 
@@ -46,7 +46,7 @@ The extension's settings are under **Binary Management > Container Engine** in O
 
 | Setting | Type | Default | Description |
 | ------- | ---- | ------- | ----------- |
-| Bypass Named Pipe Security Check | CheckBox | On | Windows only. Skips the named-pipe server-process trust verification. On by default because the check produces false positives on common non-default daemon setups (WSL2 relays, rootless/remote engines); uncheck it on a hardened Windows host to re-enable the impersonation guard |
+| Bypass Named Pipe Security Check | CheckBox | On | Windows only. Skips the check, before a connection, of the process that serves the named pipe. On by default because this check produces false positives on common non-default daemon setups (WSL2 relays, rootless/remote engines); uncheck it on a hardened Windows host to turn it on. The setting does not reach the connection itself: each one refuses a process that is clearly not to be trusted, and is opened so that the process cannot act as the user |
 | Allow Native Fallback | CheckBox | Off | If the Docker daemon is unreachable, execute the tool natively from the host `PATH` instead of failing. **Note:** native execution bypasses container isolation |
 
 ### Logging & Telemetry

@@ -222,7 +222,8 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DaemonSocketSetting, new TextBoxSetting("Custom Daemon Socket", "", "Optional: Override DOCKER_HOST.") { Validator = DaemonSocketValidatorInstance });
         // Default to bypass: the named-pipe host-process check is Windows-only and yields false positives on
         // common non-default daemon setups (WSL2 relays, rootless/remote engines), where it would block
-        // execution. Users on a hardened Windows host can uncheck it to re-enable the impersonation guard.
+        // execution. Users on a hardened Windows host can uncheck it to turn that check on. Every connection checks
+        // the process again whatever this says (SecureStreamOpenerAsync).
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, BypassNamedPipeCheckSetting, new CheckBoxSetting("Bypass Named Pipe Security Check", true));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, AllowNativeFallbackSetting, new CheckBoxSetting("Allow Native Fallback", false));
 

@@ -74,6 +74,16 @@ before the image is pulled, with an error that names the folder and, where a sym
 a path with a colon, the place it resolves to. Rename the folder or move it to a path without a
 colon.
 
+## An engine on another machine does not see the project
+
+The project reaches the container as a bind mount, which the engine makes from a folder of the machine
+it runs on, not of the one OneWare Studio runs on
+([Docker documentation](https://docs.docker.com/engine/storage/bind-mounts/)). With an engine on another
+machine, set for example as `tcp://host:2375` in **Custom Daemon Socket**, a tool therefore does not find
+the project: Docker creates an empty folder there or shows what lies under the same path on that machine.
+An engine in a virtual machine on this machine, as is usual on macOS and Windows, sees the project when
+it lies in a folder shared with the virtual machine.
+
 ## Program names of OneWare Studio that the image does not carry
 
 OneWare Studio offers some programs of the OSS CAD Suite by names that the suite no longer or never

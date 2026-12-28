@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The commands that the Container Dashboard runs in the terminal, such as **Pull Image**, **Build Local Image** and **Prune System**, go to the engine that the runs use, and a pull asks for the platform of the setting **Image Platform**. Previously, the CLI chose the engine by its own context, so an image could be pulled or built where no run found it, and a pull took the platform of the machine.
 - The Execution History records the digest by which a registry knows the image, so the reference that **Pin** copies can be pulled on every machine. Previously, it recorded the ID of the image on this machine, which in Docker's classic image store is not the digest at the registry. An entry of the locally built toolchain image or of a run on the host has no **Pin** anymore.
 
+### Documentation
+
+- The README says that the image fixes the versions of the tools, instead of promising identical behavior on every machine.
+- The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
+
 ## [1.2.9] - 2026-12-22
 
 Fixes faults of runs and of the Container Dashboard, such as an image without a tag that downloaded every tag of its repository, a path below a folder with an `=` in its name that no tool found, and an Execution History that stayed empty once its log was larger than 32 KiB. The toolchain image can be built on Apple Silicon again, takes 3.53 GB instead of 6.34 GB and is built from OSS CAD Suite 2026-12-21; an image that is already there stays as it is until it is built again with Build Local Image. The release also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer and brings the guides in line with the code. OneWare Studio 1.0.45 or later is still required.
