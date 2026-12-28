@@ -158,7 +158,7 @@ internal static partial class DockerConnectionFactory
                     probeCts.CancelAfter(TimeSpan.FromSeconds(5));
                     try
                     {
-                        (uri, runtime) = await DaemonEndpointValidator.ProbeUnixSocketAsync(probeCts.Token).ConfigureAwait(false);
+                        (uri, runtime) = await DaemonEndpointValidator.ProbeUnixSocketAsync(ct: probeCts.Token).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {

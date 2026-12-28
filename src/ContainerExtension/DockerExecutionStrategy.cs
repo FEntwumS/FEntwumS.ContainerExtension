@@ -69,7 +69,18 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     }
 
     internal DockerClient Client => _client!;
+
+    /// <summary>The container engine the connection leads to, or an empty string when none was found.</summary>
     public string DetectedRuntime => _detectedRuntime;
+
+    /// <summary>What to do while no engine answers, and what becomes of a run until then.</summary>
+    internal string UnreachableHint =>
+        (DetectedRuntime.Length == 0
+            ? "No container engine was found. Start or install one, such as Docker Desktop, OrbStack or Podman."
+            : $"The {DetectedRuntime} daemon does not answer. Start it.")
+        + (_settingsService.SafeGetSetting(ContainerExtensionModule.AllowNativeFallbackSetting, false)
+            ? " Until then, tools run on this machine where they are installed."
+            : " Until then, a tool that runs in a container fails.");
 
     private string _detectedRuntime = "";
     private readonly Task _initTask;

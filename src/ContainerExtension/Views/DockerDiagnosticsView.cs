@@ -1458,7 +1458,7 @@ public partial class DockerDiagnosticsView : UserControl
             // Leading glyph conveys state without relying on the dot color alone (WCAG 1.4.1).
             Text = isReachable
             ? $"{_strategy.DetectedRuntime} daemon — connected"
-            : $"{_strategy.DetectedRuntime} daemon — unreachable",
+            : _strategy.DetectedRuntime.Length == 0 ? "No container engine found" : $"{_strategy.DetectedRuntime} daemon — unreachable",
             Foreground = FontColor,
             FontWeight = FontWeight.SemiBold,
             FontSize = 13,
@@ -1542,15 +1542,9 @@ public partial class DockerDiagnosticsView : UserControl
         }
         else if (!isReachable)
         {
-            // Distinguish "no runtime installed" from "installed but stopped" so the user gets
-            // the right next step instead of a generic message.
-            var runtime = _strategy.DetectedRuntime;
-            var hint = string.IsNullOrEmpty(runtime)
-                ? "No container runtime detected. Install Docker Desktop, OrbStack, or Podman, then click Retry Connection. FPGA tools will run natively until a runtime is available."
-                : $"{runtime} is installed but its daemon is not running. Start {GetDesktopAppName(runtime) ?? runtime}, then click Retry Connection.";
             _statusContent.Children.Add(new TextBlock
             {
-                Text = hint,
+                Text = $"{_strategy.UnreachableHint} Retry Connection looks again.",
                 Foreground = MutedColor,
                 FontSize = 11,
                 FontStyle = FontStyle.Italic,
@@ -1618,7 +1612,7 @@ public partial class DockerDiagnosticsView : UserControl
         // labelIndent 0 aligns these labels flush with the grouped-settings labels below; the default
         // 18 px indent is reserved for the daemon-details rows that sit under the status banner.
         AddInfoRow(metaGrid, 0, "Extension", $"Container Extension {_pluginVersion}", labelIndent: 0);
-        AddInfoRow(metaGrid, 1, "Runtime", $"{_strategy.DetectedRuntime} | .NET {Environment.Version}", labelIndent: 0);
+        AddInfoRow(metaGrid, 1, "Runtime", $"{(_strategy.DetectedRuntime.Length == 0 ? "none found" : _strategy.DetectedRuntime)} | .NET {Environment.Version}", labelIndent: 0);
         AddInfoRow(metaGrid, 2, "Telemetry", telemetryPath, labelIndent: 0);
         metaPanel.Children.Add(metaGrid);
 

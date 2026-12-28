@@ -469,7 +469,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     windowService?.ShowNotification(
                         "Container Extension",
-                        $"{dockerStrategy.DetectedRuntime} daemon is not reachable. FPGA tools will run natively or fail until it is started.",
+                        dockerStrategy.UnreachableHint,
                         Avalonia.Controls.Notifications.NotificationType.Warning));
             }
         }, ct);
