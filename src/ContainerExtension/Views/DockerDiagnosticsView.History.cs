@@ -399,7 +399,8 @@ public partial class DockerDiagnosticsView
             Spacing = 4
         };
 
-        if (!string.IsNullOrWhiteSpace(entry.ImageDigest))
+        // A run on the host has no image, and an image built here none that a reference with a digest could name.
+        if (entry.ImageDigest?.StartsWith("sha256:", StringComparison.Ordinal) == true && !ContainerExtensionModule.IsBuildOnlyImage(entry.Image))
         {
             var pinRef = $"{entry.Image}@{entry.ImageDigest}";
             Button? pinBtn = null;

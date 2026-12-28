@@ -33,6 +33,33 @@ public sealed class QuickToolTests : IDisposable
         catch { /* best-effort teardown */ }
     }
 
+    // The history offers the image with its digest as a pinned reference, which a registry only knows by its own digest.
+    [Theory]
+    [InlineData("sha256:1111111111111111111111111111111111111111111111111111111111111111", "sha256:1111111111111111111111111111111111111111111111111111111111111111")]
+    [InlineData(null, "sha256:0")]
+    public async Task History_RecordsTheDigestOfTheRegistryOrElseTheId(string? registryDigest, string recorded)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.RegistryDigest = registryDigest;
+        daemon.RunsContainers = true;
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+
+        await strategy.ExecuteAsync(new ToolCommand
+        {
+            Executable = "echo",
+            ToolName = "echo",
+            WorkingDirectory = Path.GetTempPath(),
+            CommandArguments = new List<ICommandArgument> { new E2ETestCommandArgument("done") }
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(recorded, ContainerTelemetry.GetRecentEntries(1)[0].ImageDigest);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

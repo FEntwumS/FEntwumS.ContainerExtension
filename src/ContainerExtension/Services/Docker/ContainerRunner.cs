@@ -52,7 +52,7 @@ internal sealed class ContainerRunner
         try
         {
             var inspectResponse = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-            imageDigest = inspectResponse.ID;
+            imageDigest = DigestOf(inspectResponse);
             imageExistsLocally = true;
         }
         catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -81,7 +81,7 @@ internal sealed class ContainerRunner
             try
             {
                 await PullAsync(image, command, ct).ConfigureAwait(false);
-                imageDigest = (await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false)).ID;
+                imageDigest = DigestOf(await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false));
                 _console.SdkLog(command, $"[Docker SDK] Pull complete for '{image}'.");
             }
             catch (Exception ex) when (imageExistsLocally && ex is not OperationCanceledException)
@@ -98,6 +98,11 @@ internal sealed class ContainerRunner
 
         return imageDigest;
     }
+
+    // The digest by which a registry knows the image, so that a reference with it names the same image on every
+    // machine. An image built here has none; its ID stands in, which this engine alone knows.
+    private static string DigestOf(ImageInspectResponse image) =>
+        image.RepoDigests?.FirstOrDefault() is { } reference ? reference[(reference.IndexOf('@', StringComparison.Ordinal) + 1)..] : image.ID;
 
     // Pulls for the platform of the setting and, when that is refused, for the one the daemon chooses.
     private async Task PullAsync(string image, ToolCommand command, CancellationToken ct)
