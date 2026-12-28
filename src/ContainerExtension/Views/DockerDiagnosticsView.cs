@@ -49,10 +49,32 @@ public partial class DockerDiagnosticsView : UserControl
     // reset is suppressed on Windows.
     private static readonly string TerminalLineReset = OperatingSystem.IsWindows() ? string.Empty : "\u0005\u0015";
 
-    // A command of the container runtime for the terminal, quoted for the shell OneWare opens there.
-    private static string TerminalCommand(string runtimePath, params string[] arguments) =>
-        TerminalLineReset + Services.Docker.DockerRunCommandFormatter.RuntimeCommand(
-            runtimePath, Services.Docker.DockerRunCommandFormatter.HostShell, arguments);
+    // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there.
+    private Task<TerminalExecutionResult> RunInTerminalAsync(string command, int minutes) =>
+        _terminalService.ExecuteInTerminalAsync(TerminalLineReset + command, ContainerExtensionModule.DashboardTitle,
+            showInUi: true, timeout: TimeSpan.FromMinutes(minutes), cancellationToken: CancellationToken.None);
+
+    private string RuntimeCommand(params string[] arguments) =>
+        _strategy.RuntimeCommand(Services.Docker.DockerRunCommandFormatter.HostShell, arguments);
+
+    // Pulls an image in the terminal; null when it is none to pull, which the status line then says. Registry tags are
+    // validated where they are read (RegistryClient), but no reference reaches the terminal without this check.
+    private async Task<TerminalExecutionResult?> PullInTerminalAsync(string image)
+    {
+        if (ContainerExtensionModule.IsBuildOnlyImage(image))
+        {
+            ShowTemporaryStatus($"'{image}' is built locally, not pulled — use Build Local Image to produce or update it.", isError: false, isTemporary: false);
+            return null;
+        }
+        if (!ContainerExtension.Validations.DockerImageFormatValidation.IsValidReference(image))
+        {
+            ShowTemporaryStatus($"Refusing to pull '{image}': not a valid image reference.", isError: true, isTemporary: false);
+            return null;
+        }
+        ShowTemporaryStatus($"Pulling '{image}' in terminal...");
+        return await RunInTerminalAsync(_strategy.PullCommand(Services.Docker.DockerRunCommandFormatter.HostShell, image), minutes: 5).ConfigureAwait(false);
+    }
+
     private readonly StackPanel _statusContent;
     private readonly StackPanel _configContent;
     private readonly StackPanel _containersContent;
@@ -1342,18 +1364,6 @@ public partial class DockerDiagnosticsView : UserControl
             btn.Command = new AsyncRelayCommand(async () =>
         {
             var activeImg = tags.Count > 0 && row.Children[1] is ComboBox cb && cb.SelectedItem is string sel ? sel : currentImage;
-            if (ContainerExtensionModule.IsBuildOnlyImage(activeImg))
-            {
-                ShowTemporaryStatus($"'{activeImg}' is built locally, not pulled — use Build Local Image to produce or update it.", isError: false, isTemporary: false);
-                return;
-            }
-            // Defense in depth: registry tags are grammar-validated at the source (RegistryClient), but never
-            // interpolate an image reference into the interactive terminal without re-checking it here.
-            if (!ContainerExtension.Validations.DockerImageFormatValidation.IsValidReference(activeImg))
-            {
-                ShowTemporaryStatus($"Refusing to pull '{activeImg}': not a valid image reference.", isError: true, isTemporary: false);
-                return;
-            }
             var prevTip = ToolTip.GetTip(btn);
             try
             {
@@ -1368,8 +1378,10 @@ public partial class DockerDiagnosticsView : UserControl
                     btn.Content = pullStack;
                 });
 
-                var runtimePath = _strategy.GetRuntimePath();
-                var pull = await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "pull", activeImg), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(5), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                if (await PullInTerminalAsync(activeImg).ConfigureAwait(false) is not { } pull)
+                {
+                    return;
+                }
 
                 if (pull.TimedOut || pull.ExitCode != 0)
                 {
@@ -1905,21 +1917,7 @@ public partial class DockerDiagnosticsView : UserControl
         {
             try
             {
-                var runtimePath = _strategy.GetRuntimePath();
-                var settings = _strategy.GetActiveSettingsSummary();
-                var img = settings.GetValueOrDefault("Image", ContainerExtensionModule.FallbackImage);
-                if (ContainerExtensionModule.IsBuildOnlyImage(img))
-                {
-                    ShowTemporaryStatus($"'{img}' is built locally, not pulled — use Build Local Image to produce or update it.", isError: false, isTemporary: false);
-                    return;
-                }
-                if (!ContainerExtension.Validations.DockerImageFormatValidation.IsValidReference(img))
-                {
-                    ShowTemporaryStatus($"Refusing to pull '{img}': not a valid image reference.", isError: true, isTemporary: false);
-                    return;
-                }
-                ShowTemporaryStatus($"Pulling default image '{img}' in terminal...");
-                await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "pull", img), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(5), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                await PullInTerminalAsync(_strategy.GetDefaultImage()).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1938,7 +1936,6 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
 
-                var runtimePath = _strategy.GetRuntimePath();
 #pragma warning disable IL3000
                 var assemblyDir = Path.GetDirectoryName(typeof(ContainerExtensionModule).Assembly.Location);
 #pragma warning restore IL3000
@@ -2007,7 +2004,7 @@ public partial class DockerDiagnosticsView : UserControl
                 }
 
                 buildArgs.AddRange(["-t", tag, "-f", dockerfilePath, buildContextDir]);
-                var build = await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, [.. buildArgs]), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(20), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                var build = await RunInTerminalAsync(RuntimeCommand([.. buildArgs]), minutes: 20).ConfigureAwait(false);
 
                 if (setAsDefault)
                 {
@@ -2079,9 +2076,8 @@ public partial class DockerDiagnosticsView : UserControl
                 {
                     return;
                 }
-                var runtimePath = _strategy.GetRuntimePath();
                 ShowTemporaryStatus("Pruning unused images in terminal...");
-                await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "image", "prune", "-a", "-f"), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(2), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                await RunInTerminalAsync(RuntimeCommand("image", "prune", "-a", "-f"), minutes: 2).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2103,9 +2099,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             try
             {
-                var runtimePath = _strategy.GetRuntimePath();
                 ShowTemporaryStatus("Running Hello-World test in terminal...");
-                await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "run", "--rm", "hello-world"), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(2), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                await RunInTerminalAsync(RuntimeCommand("run", "--rm", "hello-world"), minutes: 2).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2118,9 +2113,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             try
             {
-                var runtimePath = _strategy.GetRuntimePath();
                 ShowTemporaryStatus("Querying Engine Info in terminal...");
-                await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "info"), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(1), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                await RunInTerminalAsync(RuntimeCommand("info"), minutes: 1).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2138,9 +2132,8 @@ public partial class DockerDiagnosticsView : UserControl
                 {
                     return;
                 }
-                var runtimePath = _strategy.GetRuntimePath();
                 ShowTemporaryStatus("Pruning system in terminal...");
-                await _terminalService.ExecuteInTerminalAsync(TerminalCommand(runtimePath, "system", "prune", "-f"), ContainerExtensionModule.DashboardTitle, showInUi: true, timeout: TimeSpan.FromMinutes(2), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                await RunInTerminalAsync(RuntimeCommand("system", "prune", "-f"), minutes: 2).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

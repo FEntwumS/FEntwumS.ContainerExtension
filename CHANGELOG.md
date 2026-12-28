@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A pull for the platform of the setting **Image Platform** that the registry refuses is tried again without a platform, whichever way the daemon reports the refusal. Previously, a refusal inside an answer that had already begun ended the pull. An error line now names the platform and the reason.
 - When a pull under the policy `always` fails and an older image is there, an error line names the reason and the local image that the run uses. Previously, only the log level `Verbose` showed a failed pull, and not every one.
 - A changed **Custom Daemon Socket** applies to the next run and to the next refresh of the Container Dashboard. Previously, it applied after a restart of OneWare Studio alone. When nothing answers at the new address, the run fails and does not go to the engine used before.
+- The commands that the Container Dashboard runs in the terminal, such as **Pull Image**, **Build Local Image** and **Prune System**, go to the engine that the runs use, and a pull asks for the platform of the setting **Image Platform**. Previously, the CLI chose the engine by its own context, so an image could be pulled or built where no run found it, and a pull took the platform of the machine.
 
 ## [1.2.9] - 2026-12-22
 

@@ -277,6 +277,17 @@ internal static partial class DockerConnectionFactory
         ex.InnerException is System.Net.Sockets.SocketException ||
         (ex is HttpRequestException httpEx && (httpEx.InnerException is System.Net.Sockets.SocketException || httpEx.Message.Contains("connection refused", StringComparison.OrdinalIgnoreCase)));
 
+    /// <summary>
+    /// The daemon's address as the option <c>--host</c> of the <c>docker</c> command takes it, which <c>podman</c>
+    /// accepts as well: a socket path as it is, a Windows pipe with four slashes, and TCP for an HTTP address.
+    /// </summary>
+    internal static string HostOption(Uri daemon) => daemon.Scheme switch
+    {
+        "unix" => $"unix://{daemon.LocalPath}",
+        "npipe" => $"npipe:////{daemon.Host}{daemon.AbsolutePath}",
+        _ => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
+    };
+
     // Whether a daemon address names this machine: localhost or a loopback address. Uri.Host keeps the brackets of an
     // IPv6 address, which IPAddress.TryParse accepts; a name that merely starts like a loopback address is no loopback.
     internal static bool IsLoopbackHost(string? host)
