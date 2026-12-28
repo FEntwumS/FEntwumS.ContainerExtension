@@ -42,6 +42,12 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action? OnImageInspect { get; set; }
 
     /// <summary>
+    /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
+    /// registry refuses can also come back as 200 with the error in a line of the body. When null, a pull gets 404.
+    /// </summary>
+    public Func<string, (string Status, string Body)>? OnImagePull { get; set; }
+
+    /// <summary>
     /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404 unless
     /// <see cref="RunsContainers"/> is set.
     /// </summary>
@@ -140,6 +146,8 @@ internal sealed class DockerDaemonDouble : IDisposable
                 }
                 var (status, body) = isImageInspect
                     ? ("200 OK", "{\"Id\":\"sha256:0\"}")
+                    : OnImagePull is { } onImagePull && path.Contains("/images/create", StringComparison.Ordinal)
+                    ? onImagePull(path)
                     : path.EndsWith("/version", StringComparison.Ordinal)
                     ? (_versionStatus, _apiVersion is null ? "{}" : $"{{\"ApiVersion\":\"{_apiVersion}\",\"Version\":\"27.0.0\"}}")
                     : path.EndsWith("/info", StringComparison.Ordinal) && SystemInfo is { } info

@@ -291,23 +291,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             return;
         }
 
-        var platform = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
-        var pullParams = new ImagesCreateParameters { FromImage = ContainerRunner.PullReference(image) };
-        if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
-            pullParams.Platform = platform;
-
-        await Client.Images.CreateImageAsync(pullParams, null, EmptyProgress<JSONMessage>.Instance, ct).ConfigureAwait(false);
-
-        // The daemon streams registry pull failures as in-band JSON over an HTTP 200 response, so a
-        // failed pull surfaces here as success. Confirm the image actually materialized locally.
-        try
-        {
-            await Client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-        }
-        catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            throw new InvalidOperationException($"Failed to pull image '{image}': image not found on registry.", ex);
-        }
+        // Tried once: where the platform of the setting is refused, the run pulls without it and tells the user.
+        await ImagePull.PullAsync(Client, image, ImagePull.PlatformOf(_settingsService), null, ct).ConfigureAwait(false);
     }
 
     // The template uses the system info that a run or the Container Dashboard last read. Before any has been

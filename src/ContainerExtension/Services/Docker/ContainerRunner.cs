@@ -43,22 +43,9 @@ internal sealed class ContainerRunner
             _ => !imageExistsLocally
         };
 
-    /// <summary>
-    /// The reference to ask the daemon for when it pulls <paramref name="image"/>. A pull that names neither a tag nor
-    /// a digest downloads every tag of the repository, while a run of such a name takes <c>latest</c>; so the pull
-    /// names <c>latest</c> as well.
-    /// </summary>
-    internal static string PullReference(string image)
-    {
-        var hasTagOrDigest = image.Contains('@', StringComparison.Ordinal)
-            || image.IndexOf(':', image.LastIndexOf('/') + 1) >= 0;
-        return hasTagOrDigest ? image : image + ":latest";
-    }
-
     internal async Task<string?> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
     {
         string? imageDigest = null;
-        var platform = _settings.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
         var pullPolicy = _settings.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
 
         bool imageExistsLocally = false;
@@ -91,91 +78,15 @@ internal sealed class ContainerRunner
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
 
-            var pullParams = new ImagesCreateParameters { FromImage = PullReference(image) };
-            if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
-            {
-                pullParams.Platform = platform;
-            }
-
-            // The daemon reports registry pull failures as in-band JSON error frames over an HTTP 200
-            // response. Capture the first one so the real reason survives to the post-pull check below;
-            // CreateImageAsync itself returns successfully even when the pull failed.
-            string? lastPullError = null;
-            var progressHandler = new Progress<JSONMessage>(msg =>
-            {
-                if (msg == null)
-                {
-                    return;
-                }
-                try
-                {
-                    if (msg.Error != null || !string.IsNullOrEmpty(msg.ErrorMessage))
-                    {
-                        Volatile.Write(ref lastPullError, msg.ErrorMessage ?? msg.Error?.Message);
-                    }
-
-                    var progressText = string.IsNullOrWhiteSpace(msg.ProgressMessage)
-                        ? msg.Status
-                        : $"{msg.Status} {msg.ProgressMessage}";
-
-                    if (!string.IsNullOrWhiteSpace(progressText))
-                    {
-                        _console.SdkLog(command, $"[Docker Pull] {progressText}");
-                    }
-                }
-                catch (Exception)
-                {
-                    // Keep the image pull task running through status formatting errors
-                }
-            });
-
             try
             {
-                try
-                {
-                    await _client.Images.CreateImageAsync(pullParams, null, progressHandler, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && !string.IsNullOrWhiteSpace(pullParams.Platform))
-                {
-                    _console.SdkLog(command, $"[Docker Pull Warning] Pull failed with platform '{pullParams.Platform}': {ex.Message}. Falling back to default host architecture.");
-                    pullParams.Platform = null;
-                    await _client.Images.CreateImageAsync(pullParams, null, progressHandler, ct).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (imageExistsLocally)
-                {
-                    _console.SdkLog(command, $"[Docker Pull Warning] Pull failed for '{image}': {ex.Message}. Falling back to cached local version.");
-                }
-                else
-                {
-                    throw;
-                }
-            }
-
-            var capturedPullError = Volatile.Read(ref lastPullError);
-
-            // Confirm the image materialized locally. A NotFound here means the pull failed despite
-            // CreateImageAsync returning normally, unless a cached local copy is being relied upon.
-            try
-            {
-                var postPull = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-                imageDigest = postPull.ID;
-            }
-            catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound && !imageExistsLocally)
-            {
-                throw new DockerExecutionException(
-                  $"Failed to pull image '{image}': {capturedPullError ?? "image not found on registry."}", ex);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                ContainerTelemetry.TrackError("DockerExecutionStrategy", $"Post-pull digest inspect failed for '{image}'", ex);
-            }
-
-            if (capturedPullError == null)
-            {
+                await PullAsync(image, command, ct).ConfigureAwait(false);
+                imageDigest = (await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false)).ID;
                 _console.SdkLog(command, $"[Docker SDK] Pull complete for '{image}'.");
+            }
+            catch (Exception ex) when (imageExistsLocally && ex is not OperationCanceledException)
+            {
+                Warn(command, $"The pull of '{image}' failed ({ex.Message}). The run uses the local image {imageDigest.ShortId()}, which can be older.");
             }
         }
 
@@ -186,6 +97,30 @@ internal sealed class ContainerRunner
         }
 
         return imageDigest;
+    }
+
+    // Pulls for the platform of the setting and, when that is refused, for the one the daemon chooses.
+    private async Task PullAsync(string image, ToolCommand command, CancellationToken ct)
+    {
+        void LogProgress(JSONMessage message)
+        {
+            var text = $"{message.Status} {message.ProgressMessage}".Trim();
+            if (text.Length > 0)
+            {
+                _console.SdkLog(command, $"[Docker Pull] {text}");
+            }
+        }
+
+        var platform = ImagePull.PlatformOf(_settings);
+        try
+        {
+            await ImagePull.PullAsync(_client, image, platform, LogProgress, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (platform != null && ex is not OperationCanceledException)
+        {
+            Warn(command, $"The pull of '{image}' for {platform} failed ({ex.Message}). It is tried again without a platform.");
+            await ImagePull.PullAsync(_client, image, null, LogProgress, ct).ConfigureAwait(false);
+        }
     }
 
     internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled);
@@ -208,7 +143,7 @@ internal sealed class ContainerRunner
 
         try
         {
-            var progress = new StatelessProgress<ContainerStatsResponse>(stats =>
+            var progress = new InlineProgress<ContainerStatsResponse>(stats =>
             {
                 if (stats.MemoryStats?.Usage > 0)
                 {
@@ -258,11 +193,6 @@ internal sealed class ContainerRunner
 
         if (Interlocked.CompareExchange(ref sampleCount, 0, 0) == 0) return null;
         return new ResourceProfile(Interlocked.Read(ref peakMemory), Math.Round(Volatile.Read(ref maxCpu), 1), sampleCount, false);
-    }
-
-    private sealed class StatelessProgress<T>(Action<T> handler) : IProgress<T>
-    {
-        public void Report(T value) => handler(value);
     }
 
     internal async Task<(long exitCode, string output, bool wasCancelled, ResourceProfile? profile)> RunContainerAsync(

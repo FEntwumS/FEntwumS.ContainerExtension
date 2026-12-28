@@ -51,6 +51,10 @@ internal sealed class DockerToolConsole
         }
     }
 
+    // Tells the user at every log level that a run goes on, but not as asked for: the host shows the error channel.
+    internal static void Warn(ToolCommand command, string message) =>
+        SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Warning] {message}"));
+
     internal static void SafeInvoke(Action action)
     {
         if (Avalonia.Application.Current != null)

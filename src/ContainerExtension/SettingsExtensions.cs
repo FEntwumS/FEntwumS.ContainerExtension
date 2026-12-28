@@ -57,8 +57,11 @@ internal static class SettingsExtensions
     }
 }
 
-internal sealed class EmptyProgress<T> : IProgress<T>
+/// <summary>
+/// Runs the handler on the thread that reports, before the report returns, unlike <see cref="Progress{T}"/>, which
+/// posts it: what the handler saw is complete once the reporting call has ended.
+/// </summary>
+internal sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
 {
-    public static readonly EmptyProgress<T> Instance = new();
-    public void Report(T value) { }
+    public void Report(T value) => handler(value);
 }

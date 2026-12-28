@@ -27,12 +27,6 @@ public sealed class DockerImageManager : IDisposable
     // The pull/prune semaphores are static (process-lifetime); only the per-instance gate is owned here.
     public void Dispose() => _listImagesSemaphore.Dispose();
 
-    // Invokes the handler inline on the reporting thread, unlike Progress<T> which posts asynchronously.
-    private sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>
-    {
-        public void Report(T value) => handler(value);
-    }
-
     public DockerImageManager(DockerClient client, ISettingsService settingsService)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -75,11 +69,6 @@ public sealed class DockerImageManager : IDisposable
             // Fail open
         }
         return true;
-    }
-
-    private T SafeGetSetting<T>(string key, T fallback)
-    {
-        return _settingsService.SafeGetSetting(key, fallback);
     }
 
     private IList<ImagesListResponse>? _cachedImages;
@@ -204,8 +193,7 @@ public sealed class DockerImageManager : IDisposable
                 return (0, 0, Array.Empty<string>());
             }
 
-            var platformRaw = SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto");
-            var platform = string.IsNullOrWhiteSpace(platformRaw) ? "auto" : (platformRaw.Contains(' ') ? platformRaw.Trim() : platformRaw);
+            var platform = ImagePull.PlatformOf(_settingsService);
 
             var targets = new List<string>();
             var processedImageIds = new HashSet<string>(images.Count, StringComparer.Ordinal);
@@ -241,40 +229,8 @@ public sealed class DockerImageManager : IDisposable
                 {
                     ct.ThrowIfCancellationRequested();
                     progress?.Invoke($"Pulling {targetTag}...");
-                    var pullParams = new ImagesCreateParameters { FromImage = targetTag };
-                    if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
-                    {
-                        pullParams.Platform = platform;
-                    }
-
-                    // The registry streams pull errors in-band over an HTTP 200 response,
-                    // so a missing transport exception does not imply success.
-                    // Synchronous sink (not Progress<T>): CreateImageAsync calls Report inline as it parses
-                    // each stream message, so the in-band error is captured before the await returns. A
-                    // Progress<T> would post the callback off-thread and could run after the read below.
-                    string? pullError = null;
-                    var pullProgress = new SynchronousProgress<JSONMessage>(msg =>
-                    {
-                        var error = msg.Error?.Message ?? msg.ErrorMessage;
-                        if (!string.IsNullOrEmpty(error))
-                        {
-                            pullError = error;
-                        }
-                    });
-
-                    await _client.Images.CreateImageAsync(
-                      pullParams, null, pullProgress, ct).ConfigureAwait(false);
-
-                    if (pullError != null)
-                    {
-                        progress?.Invoke($"[ERROR] Re-pull failed for {targetTag}: {pullError}");
-                        Interlocked.Increment(ref failedCount);
-                        failedImages.Add(targetTag);
-                    }
-                    else
-                    {
-                        Interlocked.Increment(ref pulledCount);
-                    }
+                    await ImagePull.PullAsync(_client, targetTag, platform, null, ct).ConfigureAwait(false);
+                    Interlocked.Increment(ref pulledCount);
                 }
                 catch (OperationCanceledException)
                 {
@@ -282,6 +238,7 @@ public sealed class DockerImageManager : IDisposable
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
+                    progress?.Invoke($"[ERROR] {ex.Message}");
                     ContainerTelemetry.TrackError("DockerImageManager", $"Re-pull failed for '{targetTag}' due to connection loss or registry failure", ex);
                     Interlocked.Increment(ref failedCount);
                     failedImages.Add(targetTag);

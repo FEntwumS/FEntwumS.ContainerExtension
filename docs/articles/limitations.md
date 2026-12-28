@@ -31,8 +31,9 @@ setting is on, otherwise QEMU), which is slower than native.
 
 The integration layer accommodates this through the **Image Platform** setting
 (`ContainerExtensionModule.PlatformSetting`, default `auto`), which applies to pulls. When set, it is
-attached to `ImagesCreateParameters.Platform`, and the pull retries without an explicit platform if
-the platform-pinned pull fails, falling back to the host architecture. A container is created without
+attached to `ImagesCreateParameters.Platform`, and the pull of a run retries without an explicit platform
+if the platform-pinned pull fails, falling back to the host architecture; an error line of the run gives
+the reason. A container is created without
 a platform of its own, from the image as it was pulled. Of the copied `docker run` commands, only the
 one that **Copy Docker Run** builds from the settings before the first run of a session carries
 `--platform`; the commands reconstructed from a run do not. The configuration guide documents setting

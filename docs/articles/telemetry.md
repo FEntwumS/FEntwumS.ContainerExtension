@@ -78,7 +78,7 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 ### Image Pull Fails
 
-**Symptoms**: "Pull failed" error during tool execution.
+**Symptoms**: "Failed to pull image" error during tool execution, or a warning that a pull failed.
 
 **Solutions**:
 
