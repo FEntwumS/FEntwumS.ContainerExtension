@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
+- The bind check refuses a folder that contains a critical host path as well, such as `/`, `/usr` or `/var`, or on a Mac the home folder when `/var/run/docker.sock` leads into it. Such a folder was never mounted as a project; now a run fails too when its working directory is one.
+
 ### Fixed
 
 - With a rootless engine, such as rootless Podman, a tool can write into the project from the first run on. Previously, until the Container Dashboard had been opened, a run used the user and group IDs of the host, and a rootless engine does not let a container with those IDs write there. A **CPU Cores Limit** above the number of processors the engine has is now also lowered to that number from the first run on.

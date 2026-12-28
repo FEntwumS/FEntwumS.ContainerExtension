@@ -107,8 +107,8 @@ flowchart TD
   library names are handled. This behavior is pinned by an adversarial path-containment test corpus
   that runs in CI.
 - A mount deny list rejects binds of critical host paths (`/etc`, `/proc`, `/sys`, `/run`, the Docker
-  socket, …); on Linux a project on a removable drive under `/run/media/`, where udisks2 mounts it, may
-  be bound.
+  socket, …) and of folders that contain one, such as `/usr`; on Linux a project on a removable drive
+  under `/run/media/`, where udisks2 mounts it, may be bound.
 - The registry client uses HTTPS, and plain HTTP only for a registry named as `localhost` or a loopback
   address; it scopes forwarded credentials to the matching host and rejects any other host name that
   resolves to a loopback or internal address (SSRF defense).

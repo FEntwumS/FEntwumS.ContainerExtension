@@ -556,7 +556,7 @@ internal static class DockerCommandBuilder
 
         // The .env file comes from the tool's working directory, as the configuration guide says, also when the
         // project root above it is the mounted folder.
-        var envVars = ParseEnvFile(workingDirFull);
+        var envVars = ParseEnvFile(workingDirFull, mount.RootFull);
         var hostVars = command.EnvironmentVariables;
         var hostCount = hostVars?.Count ?? 0;
         var envCount = (envVars?.Count ?? 0) + hostCount + 1;
@@ -993,9 +993,23 @@ internal static class DockerCommandBuilder
         }
     }
 
-    internal static List<string>? ParseEnvFile(string workingDir)
+    /// <summary>
+    /// The variables of the <c>.env</c> file in <paramref name="workingDir"/>, or null when there is none. The file
+    /// follows the rule of a path argument: with every symbolic link resolved it lies inside
+    /// <paramref name="mountedFolder"/>, by default the working directory itself, or the run fails with a
+    /// <see cref="DockerExecutionException"/> that names it.
+    /// </summary>
+    internal static List<string>? ParseEnvFile(string workingDir, string? mountedFolder = null)
     {
-        var envPath = Path.Combine(workingDir, ".env");
+        mountedFolder ??= workingDir;
+        var namedPath = Path.Combine(workingDir, ".env");
+        var envPath = GetCanonicalPath(namedPath);
+        if (!IsAtOrBelow(envPath, GetCanonicalPath(mountedFolder)))
+        {
+            throw new DockerExecutionException(
+                $"The environment file '{namedPath}' resolves to '{envPath}', which lies outside '{mountedFolder}', the " +
+                "folder mounted for the run. Keep the file inside that folder.");
+        }
         try
         {
             DateTime currentWriteTime;
