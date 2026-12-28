@@ -556,7 +556,15 @@ internal static class DockerCommandBuilder
 
         // The .env file comes from the tool's working directory, as the configuration guide says, also when the
         // project root above it is the mounted folder.
-        var envVars = ParseEnvFile(workingDirFull, mount.RootFull);
+        List<string>? envVars = null;
+        try
+        {
+            envVars = ParseEnvFile(workingDirFull, mount.RootFull);
+        }
+        catch (IOException ex)
+        {
+            DockerToolConsole.Warn(command, $"{ex.Message} The run goes on without its variables.");
+        }
         var hostVars = command.EnvironmentVariables;
         var hostCount = hostVars?.Count ?? 0;
         var envCount = (envVars?.Count ?? 0) + hostCount + 1;
@@ -997,7 +1005,8 @@ internal static class DockerCommandBuilder
     /// The variables of the <c>.env</c> file in <paramref name="workingDir"/>, or null when there is none. The file
     /// follows the rule of a path argument: with every symbolic link resolved it lies inside
     /// <paramref name="mountedFolder"/>, by default the working directory itself, or the run fails with a
-    /// <see cref="DockerExecutionException"/> that names it.
+    /// <see cref="DockerExecutionException"/> that names it. A file that cannot be read throws an
+    /// <see cref="IOException"/> that names it.
     /// </summary>
     internal static List<string>? ParseEnvFile(string workingDir, string? mountedFolder = null)
     {
@@ -1290,10 +1299,8 @@ internal static class DockerCommandBuilder
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            ContainerTelemetry.TrackError("DockerCommandBuilder", "ParseEnvFile failed", ex);
+            throw new IOException($"The environment file '{namedPath}' could not be read ({ex.Message}).", ex);
         }
-
-        return null;
     }
 
     private static string ResolvePhysicalPath(string path)

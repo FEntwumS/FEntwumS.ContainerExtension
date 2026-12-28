@@ -719,6 +719,32 @@ public sealed class ProjectRootMountTests : IDisposable
         Assert.DoesNotContain("FROM_OUTSIDE", refused.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void EnvFile_ThatCannotBeRead_IsNamedInAWarningAndTheRunGoesOn()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            return; // a file mode keeps neither Windows nor root from reading
+        }
+        var envFile = Path.Combine(_workingDir, ".env");
+        File.WriteAllText(envFile, "UNREAD=1\n");
+        File.SetUnixFileMode(envFile, UnixFileMode.None);
+        var warnings = new List<string>();
+        var command = new ToolCommand
+        {
+            Executable = "yosys",
+            ToolName = "yosys",
+            WorkingDirectory = _workingDir,
+            CommandArguments = [],
+            ErrorHandler = line => { warnings.Add(line); return true; }
+        };
+
+        var p = Build(command);
+
+        Assert.Contains(envFile, Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.DoesNotContain("UNREAD=1", p.Env);
+    }
+
     // An output folder elsewhere in the project lies in the read-only root, where the tool cannot write, so the run
     // does not create it; the path is still mapped.
     [Fact]
