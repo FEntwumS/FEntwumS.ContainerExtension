@@ -49,13 +49,14 @@ public partial class DockerDiagnosticsView : UserControl
     // reset is suppressed on Windows.
     private static readonly string TerminalLineReset = OperatingSystem.IsWindows() ? string.Empty : "\u0005\u0015";
 
-    // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there.
-    private Task<TerminalExecutionResult> RunInTerminalAsync(string command, int minutes) =>
-        _terminalService.ExecuteInTerminalAsync(TerminalLineReset + command, ContainerExtensionModule.DashboardTitle,
-            showInUi: true, timeout: TimeSpan.FromMinutes(minutes), cancellationToken: CancellationToken.None);
-
-    private string RuntimeCommand(params string[] arguments) =>
-        _strategy.RuntimeCommand(Services.Docker.DockerRunCommandFormatter.HostShell, arguments);
+    // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there. Building
+    // the command can wait for the engine; the terminal is then started on the thread of the caller, the UI thread.
+    private async Task<TerminalExecutionResult> RunInTerminalAsync(int minutes, params string[] arguments)
+    {
+        var command = await _strategy.RuntimeCommandAsync(Services.Docker.DockerRunCommandFormatter.HostShell, arguments, CancellationToken.None).ConfigureAwait(true);
+        return await _terminalService.ExecuteInTerminalAsync(TerminalLineReset + command, ContainerExtensionModule.DashboardTitle,
+            showInUi: true, timeout: TimeSpan.FromMinutes(minutes), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+    }
 
     // Pulls an image in the terminal; null when it is none to pull, which the status line then says. Registry tags are
     // validated where they are read (RegistryClient), but no reference reaches the terminal without this check.
@@ -72,7 +73,7 @@ public partial class DockerDiagnosticsView : UserControl
             return null;
         }
         ShowTemporaryStatus($"Pulling '{image}' in terminal...");
-        return await RunInTerminalAsync(_strategy.PullCommand(Services.Docker.DockerRunCommandFormatter.HostShell, image), minutes: 5).ConfigureAwait(false);
+        return await RunInTerminalAsync(minutes: 5, _strategy.PullArguments(image)).ConfigureAwait(false);
     }
 
     private readonly StackPanel _statusContent;
@@ -2004,7 +2005,7 @@ public partial class DockerDiagnosticsView : UserControl
                 }
 
                 buildArgs.AddRange(["-t", tag, "-f", dockerfilePath, buildContextDir]);
-                var build = await RunInTerminalAsync(RuntimeCommand([.. buildArgs]), minutes: 20).ConfigureAwait(false);
+                var build = await RunInTerminalAsync(minutes: 20, [.. buildArgs]).ConfigureAwait(false);
 
                 if (setAsDefault)
                 {
@@ -2075,7 +2076,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning unused images in terminal...");
-                await RunInTerminalAsync(RuntimeCommand("image", "prune", "-a", "-f"), minutes: 2).ConfigureAwait(false);
+                await RunInTerminalAsync(minutes: 2, "image", "prune", "-a", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2098,7 +2099,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Running Hello-World test in terminal...");
-                await RunInTerminalAsync(RuntimeCommand("run", "--rm", "hello-world"), minutes: 2).ConfigureAwait(false);
+                await RunInTerminalAsync(minutes: 2, "run", "--rm", "hello-world").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2112,7 +2113,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Querying Engine Info in terminal...");
-                await RunInTerminalAsync(RuntimeCommand("info"), minutes: 1).ConfigureAwait(false);
+                await RunInTerminalAsync(minutes: 1, "info").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2131,7 +2132,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning system in terminal...");
-                await RunInTerminalAsync(RuntimeCommand("system", "prune", "-f"), minutes: 2).ConfigureAwait(false);
+                await RunInTerminalAsync(minutes: 2, "system", "prune", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {

@@ -252,19 +252,22 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return p;
     }
 
-    // A command of the container runtime for the terminal, at the configured path and for the engine that the runs
-    // use. Left to itself, the runtime follows its context or DOCKER_HOST, which can name another engine.
-    internal string RuntimeCommand(CommandShell shell, params string[] arguments) =>
-        DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, _daemonUri is { } daemon
+    // A command of the container runtime for the terminal, at the configured path and for the engine that the next run
+    // uses, also right after a change of the socket. Left to itself, the runtime follows its context or DOCKER_HOST,
+    // which can name another engine.
+    internal async Task<string> RuntimeCommandAsync(CommandShell shell, string[] arguments, CancellationToken ct)
+    {
+        await EnsureConnectedAsync(ct).ConfigureAwait(false);
+        return DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, _daemonUri is { } daemon
             ? ["--host", Services.Docker.DockerConnectionFactory.HostOption(daemon), .. arguments]
             : arguments);
+    }
 
     // The pull behind a button of the dashboard, for the platform a run asks for. It goes through the runtime and not
     // through the daemon's API, since only the runtime sends the login it has stored for a private registry.
-    internal string PullCommand(CommandShell shell, string image) =>
-        RuntimeCommand(shell, ImagePull.PlatformOf(_settingsService) is { } platform
-            ? ["pull", "--platform", platform, image]
-            : ["pull", image]);
+    internal string[] PullArguments(string image) => ImagePull.PlatformOf(_settingsService) is { } platform
+        ? ["pull", "--platform", platform, image]
+        : ["pull", image];
 
     public Dictionary<string, string> GetActiveSettingsSummary()
     {

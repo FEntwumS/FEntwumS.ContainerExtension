@@ -18,24 +18,26 @@ public sealed class TerminalCommandTests
         using var daemon = DockerDaemonDouble.Start(port, "1.47");
         using var strategy = await StrategyAt($"http://127.0.0.1:{port}", platform);
 
-        Assert.Equal($"docker --host tcp://127.0.0.1:{port} pull {option}hdlc/ghdl:yosys", strategy.PullCommand(CommandShell.Posix, "hdlc/ghdl:yosys"));
+        Assert.Equal($"docker --host tcp://127.0.0.1:{port} pull {option}hdlc/ghdl:yosys", await CommandOf(strategy, strategy.PullArguments("hdlc/ghdl:yosys")));
     }
 
-    [Fact]
-    public async Task RuntimeCommand_FollowsAChangedSocket()
+    // Whether or not an engine answers at the new address: the old one is never the one to prune.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RuntimeCommand_FollowsAChangedSocketAtOnce(bool answers)
     {
         using var provider = new E2ETestServiceProvider();
         var (port, otherPort) = (DockerDaemonDouble.FreePort(), DockerDaemonDouble.FreePort());
         using var daemon = DockerDaemonDouble.Start(port, "1.47");
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
         using var strategy = new DockerExecutionStrategy(provider);
-        await strategy.EnsureConnectedAsync(TestContext.Current.CancellationToken);
-        Assert.Equal($"docker --host tcp://127.0.0.1:{port} info", strategy.RuntimeCommand(CommandShell.Posix, "info"));
+        using var other = answers ? DockerDaemonDouble.Start(otherPort, "1.47") : null;
+        Assert.Equal($"docker --host tcp://127.0.0.1:{port} info", await CommandOf(strategy, "info"));
 
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{otherPort}");
-        await strategy.EnsureConnectedAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal($"docker --host tcp://127.0.0.1:{otherPort} info", strategy.RuntimeCommand(CommandShell.Posix, "info"));
+        Assert.Equal($"docker --host tcp://127.0.0.1:{otherPort} system prune -f", await CommandOf(strategy, "system", "prune", "-f"));
     }
 
     // The forms of an address that the docker command documents for --host.
@@ -50,6 +52,9 @@ public sealed class TerminalCommandTests
     {
         Assert.Equal(expected, DockerConnectionFactory.HostOption(new Uri(daemon)));
     }
+
+    private static Task<string> CommandOf(DockerExecutionStrategy strategy, params string[] arguments) =>
+        strategy.RuntimeCommandAsync(CommandShell.Posix, arguments, TestContext.Current.CancellationToken);
 
     private static async Task<DockerExecutionStrategy> StrategyAt(string address, string platform)
     {
