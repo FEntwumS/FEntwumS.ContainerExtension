@@ -1,3 +1,4 @@
+using ContainerExtension.Validations;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using OneWare.Essentials.Services;
@@ -20,6 +21,29 @@ internal static class ImagePull
             || image.IndexOf(':', image.LastIndexOf('/') + 1) >= 0;
         return hasTagOrDigest ? image : image + ":latest";
     }
+
+    /// <summary>
+    /// The digest by which the registry of <paramref name="image"/> knows the image that the engine
+    /// <paramref name="inspected"/> under that name. The engine lists a digest for every repository it knows the image
+    /// from, and another repository's says nothing about this one. Without a digest of its own the image has its ID,
+    /// marked with <c>local:</c>, since no other engine knows it.
+    /// </summary>
+    internal static string DigestOf(string image, ImageInspectResponse inspected)
+    {
+        var repository = DockerImageFormatValidation.RepositoryOf(image);
+        var reference = inspected.RepoDigests?.FirstOrDefault(digest => DockerImageFormatValidation.RepositoryOf(digest) == repository);
+        return reference is null ? $"local:{inspected.ID}" : reference[(reference.IndexOf('@', StringComparison.Ordinal) + 1)..];
+    }
+
+    /// <summary>
+    /// The reference that names the image of a run on every machine, from the <paramref name="digest"/> recorded for
+    /// it. Null for a run on the host and for an image without a digest of its registry. Docker's containerd image store
+    /// lists a digest for an image built here too, so the build-only image is told by its name.
+    /// </summary>
+    internal static string? PinnedReference(string image, string? digest) =>
+        digest?.StartsWith("sha256:", StringComparison.Ordinal) == true && !ContainerExtensionModule.IsBuildOnlyImage(image)
+            ? $"{image.Split('@')[0]}@{digest}"
+            : null;
 
     /// <summary>The platform that the setting <b>Image Platform</b> names, or null for <c>auto</c>.</summary>
     internal static string? PlatformOf(ISettingsService settings)

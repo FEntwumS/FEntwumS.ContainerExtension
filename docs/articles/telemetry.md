@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image built on this machine its ID, which this engine alone knows |
+| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine, `local:` and its ID, which this engine alone knows |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
@@ -46,7 +46,7 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 - Execution timing
 - The number of recorded runs, their average duration and, at the log levels `Info` and `Verbose`, the share of successful runs; `Errors Only` records none of these
 - One-click **Copy Docker Run** for reproducing issues outside the IDE
-- **Pin**, which copies the image of a run with its digest, a reference to exactly this image; an entry of the locally built toolchain image or of a run on the host has none
+- **Pin**, which copies the image of a run with its digest, a reference to exactly this image; an entry without a digest of its registry, of the locally built toolchain image or of a run on the host has none. Docker's containerd image store lists a digest for an image built on this machine too, so there such an image has **Pin** although no registry knows it
 
 ### Telemetry Management
 

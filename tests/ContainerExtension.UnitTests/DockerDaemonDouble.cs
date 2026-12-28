@@ -47,8 +47,11 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// </summary>
     public Dictionary<string, string> Images { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>The digest of the image at its registry, which the inspection of <see cref="OnImageInspect"/> reports; null for one built here.</summary>
-    public string? RegistryDigest { get; set; }
+    /// <summary>
+    /// The digests of the image at registries, each behind its repository, which the inspection of
+    /// <see cref="OnImageInspect"/> reports; none for an image built here.
+    /// </summary>
+    public string[] RepoDigests { get; set; } = [];
 
     /// <summary>
     /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
@@ -157,7 +160,7 @@ internal sealed class DockerDaemonDouble : IDisposable
                 var (status, body) = inspected != null
                     ? ("200 OK", ImageOf(Images[inspected]))
                     : isImageInspect
-                    ? ("200 OK", RegistryDigest is null ? "{\"Id\":\"sha256:0\"}" : $"{{\"Id\":\"sha256:0\",\"RepoDigests\":[\"hdlc/ghdl@{RegistryDigest}\"]}}")
+                    ? ("200 OK", $"{{\"Id\":\"sha256:0\",\"RepoDigests\":{System.Text.Json.JsonSerializer.Serialize(RepoDigests)}}}")
                     : OnImagePull is { } onImagePull && path.Contains("/images/create", StringComparison.Ordinal)
                     ? onImagePull(path)
                     : path.EndsWith("/version", StringComparison.Ordinal)

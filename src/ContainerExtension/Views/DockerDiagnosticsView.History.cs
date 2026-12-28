@@ -399,10 +399,8 @@ public partial class DockerDiagnosticsView
             Spacing = 4
         };
 
-        // A run on the host has no image, and an image built here none that a reference with a digest could name.
-        if (entry.ImageDigest?.StartsWith("sha256:", StringComparison.Ordinal) == true && !ContainerExtensionModule.IsBuildOnlyImage(entry.Image))
+        if (Services.Docker.ImagePull.PinnedReference(entry.Image, entry.ImageDigest) is { } pinRef)
         {
-            var pinRef = $"{entry.Image}@{entry.ImageDigest}";
             Button? pinBtn = null;
             pinBtn = new Button
             {
@@ -425,10 +423,7 @@ public partial class DockerDiagnosticsView
                     catch (Exception ex) { ContainerTelemetry.TrackError("DockerDiagnosticsView.History", "ClipboardPin", ex); }
                 })
             };
-            var shortDigest = entry.ImageDigest.Length > 19
-              ? string.Concat(entry.ImageDigest.AsSpan(7, 12), "...")
-              : entry.ImageDigest;
-            ToolTip.SetTip(pinBtn, $"Copy pinned reference: {entry.Image}@{shortDigest}");
+            ToolTip.SetTip(pinBtn, $"Copy pinned reference: {pinRef.Split('@')[0]}@{entry.ImageDigest.ShortId()}...");
             Avalonia.Automation.AutomationProperties.SetName(pinBtn, $"Copy pinned image reference for {entry.Tool}");
             actionsPanel.Children.Add(pinBtn);
         }

@@ -1291,7 +1291,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             // One runner for the whole run, even if a connection built anew meanwhile replaces the current one.
             var runner = _runner!;
             imageDigest = await runner.EnsureImageAsync(image, command, ct).ConfigureAwait(false);
-            _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest ?? "(none)"}", RankInfo);
+            _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest}", RankInfo);
 
             // A pull can take long, and a writing run in the same project can replace a folder or a .git with a
             // symbolic link meanwhile; the binds are checked once more right before the container is created.

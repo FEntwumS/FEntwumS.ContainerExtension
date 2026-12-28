@@ -43,66 +43,54 @@ internal sealed class ContainerRunner
             _ => !imageExistsLocally
         };
 
-    internal async Task<string?> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
+    /// <summary>
+    /// Makes sure that <paramref name="image"/> is on this machine, as the pull policy says, and returns what
+    /// <see cref="ImagePull.DigestOf"/> says of it.
+    /// </summary>
+    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
     {
-        string? imageDigest = null;
+        ImageInspectResponse? local = null;
         var pullPolicy = _settings.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
 
-        bool imageExistsLocally = false;
         try
         {
-            var inspectResponse = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-            imageDigest = DigestOf(inspectResponse);
-            imageExistsLocally = true;
+            local = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
         }
         catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            imageExistsLocally = false;
+            // Not on this machine yet.
         }
 
-        bool shouldPull = ShouldPull(image, pullPolicy, imageExistsLocally);
-
-        if (!imageExistsLocally && ContainerExtensionModule.IsBuildOnlyImage(image))
+        if (local is null && ContainerExtensionModule.IsBuildOnlyImage(image))
         {
             throw new InvalidOperationException($"Image '{image}' not found locally; it is built, not pulled.");
         }
 
-        if (!imageExistsLocally && string.Equals(pullPolicy, "never", StringComparison.Ordinal))
+        if (local is null && string.Equals(pullPolicy, "never", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"Image '{image}' not found locally and pull policy is 'never'.");
         }
 
-        if (shouldPull)
+        if (local is null || ShouldPull(image, pullPolicy, imageExistsLocally: true))
         {
-            _console.SdkLog(command, string.Equals(pullPolicy, "always", StringComparison.Ordinal) && imageExistsLocally
+            _console.SdkLog(command, local != null
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
 
             try
             {
                 await PullAsync(image, command, ct).ConfigureAwait(false);
-                imageDigest = DigestOf(await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false));
+                local = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
                 _console.SdkLog(command, $"[Docker SDK] Pull complete for '{image}'.");
             }
-            catch (Exception ex) when (imageExistsLocally && ex is not OperationCanceledException)
+            catch (Exception ex) when (local != null && ex is not OperationCanceledException)
             {
-                Warn(command, $"The pull of '{image}' failed ({ex.Message}). The run uses the local image {imageDigest.ShortId()}, which can be older.");
+                Warn(command, $"The pull of '{image}' failed ({ex.Message}). The run uses the local image {local.ID.ShortId()}, which can be older.");
             }
         }
 
-        if (imageDigest != null)
-        {
-            var shortDigest = imageDigest.ShortId();
-            _console.SdkLog(command, $"[Docker SDK] Resolved digest: {shortDigest}...");
-        }
-
-        return imageDigest;
+        return ImagePull.DigestOf(image, local);
     }
-
-    // The digest by which a registry knows the image, so that a reference with it names the same image on every
-    // machine. An image built here has none; its ID stands in, which this engine alone knows.
-    private static string DigestOf(ImageInspectResponse image) =>
-        image.RepoDigests?.FirstOrDefault() is { } reference ? reference[(reference.IndexOf('@', StringComparison.Ordinal) + 1)..] : image.ID;
 
     // Pulls for the platform of the setting and, when that is refused, for the one the daemon chooses.
     private async Task PullAsync(string image, ToolCommand command, CancellationToken ct)
