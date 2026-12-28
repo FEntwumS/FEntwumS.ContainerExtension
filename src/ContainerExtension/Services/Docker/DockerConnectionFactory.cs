@@ -37,7 +37,13 @@ internal static partial class DockerConnectionFactory
         /// client uses <see cref="FallbackApiVersion"/> and may point at a socket that nobody serves yet.
         /// </summary>
         internal bool DaemonAnswered { get; init; }
+
+        /// <summary>The setting <b>Custom Daemon Socket</b> this connection was built from.</summary>
+        internal string SocketSetting { get; init; } = "";
     }
+
+    internal static string SocketSettingOf(ISettingsService settings) =>
+        settings.SafeGetSetting<string>(ContainerExtensionModule.DaemonSocketSetting, "");
 
     [GeneratedRegex(@"^[a-zA-Z0-9][-a-zA-Z0-9.]*(?::\d{1,5})?$", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HostOnlyRegex();
@@ -48,9 +54,9 @@ internal static partial class DockerConnectionFactory
         Uri? uri = null;
         DockerClient? client = null;
         DockerConnectionProvider? connectionProvider = null;
+        var customSocket = SocketSettingOf(settings);
         try
         {
-            var customSocket = settings.SafeGetSetting<string>(ContainerExtensionModule.DaemonSocketSetting, "");
             var envDockerHost = Environment.GetEnvironmentVariable("DOCKER_HOST");
 
             var uriText = !string.IsNullOrWhiteSpace(customSocket) ? customSocket : (!string.IsNullOrWhiteSpace(envDockerHost) ? envDockerHost : null);
@@ -201,7 +207,7 @@ internal static partial class DockerConnectionFactory
             var imageManager = new DockerImageManager(client, settings);
             var containerManager = new DockerContainerManager(client);
 
-            return new Connection(runtime, uri, client, connectionProvider, imageManager, containerManager) { DaemonAnswered = daemonAnswered };
+            return new Connection(runtime, uri, client, connectionProvider, imageManager, containerManager) { DaemonAnswered = daemonAnswered, SocketSetting = customSocket };
         }
         catch (Exception ex)
         {
@@ -212,7 +218,7 @@ internal static partial class DockerConnectionFactory
             {
                 ContainerTelemetry.TrackError("DockerExecutionStrategy", "Asynchronous daemon connection initialization failed", ex);
             }
-            return new Connection(runtime, uri, null, null, null, null);
+            return new Connection(runtime, uri, null, null, null, null) { SocketSetting = customSocket };
         }
     }
 

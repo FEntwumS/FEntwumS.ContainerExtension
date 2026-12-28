@@ -80,6 +80,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     // Whether a daemon answered the version request of the current connection. Written last when a connection is
     // adopted, so a reader that sees true sees the whole connection.
     private bool _daemonAnswered;
+    // The setting Custom Daemon Socket that the current connection was built from.
+    private string _socketSetting = "";
     // Serializes building the connection anew before a run.
     private readonly SemaphoreSlim _reconnectGate = new(1, 1);
     // Connections that a newer one replaced. A run in flight may still use one, so they live as long as the strategy.
@@ -126,6 +128,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         _connectionProvider = conn.ConnectionProvider;
         _imageManager = conn.ImageManager;
         _containerManager = conn.ContainerManager;
+        _socketSetting = conn.SocketSetting;
         if (_client == null) return;
         try
         {
@@ -145,13 +148,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     // Before a run, a ping or a refresh of the dashboard: when the connection built at startup failed, or no daemon
     // answered its version request, build it anew, so that a daemon started after OneWare is reached without a
-    // restart, with the API version it speaks. A new connection replaces the current one only when it is better: a
-    // client where there was none, or one whose daemon answered.
+    // restart, with the API version it speaks. Such a connection replaces the current one only when it is better: a
+    // client where there was none, or one whose daemon answered. When the setting of the socket has changed, the
+    // connection to the new address replaces the current one in any case, so that no run goes to the old engine.
     internal async Task EnsureConnectedAsync(CancellationToken ct)
     {
         ThrowIfDisposed();
         await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        if (Volatile.Read(ref _daemonAnswered))
+        if (Volatile.Read(ref _daemonAnswered) && !SocketSettingChanged())
         {
             return;
         }
@@ -161,17 +165,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         await _reconnectGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _daemonAnswered))
+            var otherSocket = SocketSettingChanged();
+            if (Volatile.Read(ref _daemonAnswered) && !otherSocket)
             {
                 return;
             }
             var conn = await Services.Docker.DockerConnectionFactory.CreateAsync(_settingsService, token).ConfigureAwait(false);
-            if (conn.Client == null)
-            {
-                token.ThrowIfCancellationRequested();
-                return;
-            }
-            if ((_client != null && !conn.DaemonAnswered) || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            var better = conn.Client != null && (_client == null || conn.DaemonAnswered);
+            if (!(better || otherSocket) || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
             {
                 DisposeConnection(conn);
                 token.ThrowIfCancellationRequested();
@@ -185,16 +186,23 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
     }
 
-    // Makes a newly built connection the current one. The connection it replaces is kept, not disposed, since a run in
-    // flight may still use its client; teardown of tracked containers moves to the new client without reaping them.
+    private bool SocketSettingChanged() => !string.Equals(
+        Volatile.Read(ref _socketSetting), Services.Docker.DockerConnectionFactory.SocketSettingOf(_settingsService), StringComparison.Ordinal);
+
+    // Makes a newly built connection the current one, also one without a client, as after a failed start. The connection
+    // it replaces is kept, not disposed, since a run in flight may still use its client; the teardown on exit moves to
+    // the new client without reaping.
     private void ReplaceConnection(Services.Docker.DockerConnectionFactory.Connection conn)
     {
-        var client = conn.Client!;
-        ContainerRunner runner;
+        var client = conn.Client;
+        ContainerRunner? runner = null;
         try
         {
-            runner = new ContainerRunner(client, _settingsService, _console, conn.DaemonUri!);
-            ContainerReaper.HandOver(_client, client);
+            if (client != null)
+            {
+                runner = new ContainerRunner(client, _settingsService, _console, conn.DaemonUri!);
+                ContainerReaper.HandOver(_client, client);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -216,6 +224,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _replacedConnections.Enqueue(replaced);
         }
         Volatile.Write(ref _daemonAnswered, conn.DaemonAnswered);
+        Volatile.Write(ref _socketSetting, conn.SocketSetting);
     }
 
     private static void DisposeConnection(Services.Docker.DockerConnectionFactory.Connection conn)
@@ -533,8 +542,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             ContainerTelemetry.TrackError("DockerExecutionStrategy", "A daemon connection was still being built when the strategy was disposed", null);
         }
 
-        // Reap this client's tracked containers and release the process-exit hooks it may own.
+        // Reap the tracked containers and release the process-exit hooks, before any client is disposed. The owner is
+        // a replaced client when the last connection has none.
         ContainerReaper.Disarm(_client);
+        foreach (var replaced in _replacedConnections)
+        {
+            ContainerReaper.Disarm(replaced.Client);
+        }
 
         _imageManager?.Dispose();
         _containerManager?.Dispose();
@@ -542,7 +556,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         _client?.Dispose();
         while (_replacedConnections.TryDequeue(out var replaced))
         {
-            ContainerReaper.Disarm(replaced.Client);
             DisposeConnection(replaced);
         }
         _reconnectGate.Dispose();

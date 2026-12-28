@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ghdl -m`, `-e` and `-r` always run and report GHDL's own output and exit code, as a native run does. Previously, a call whose library held no unit yet was not run at all and counted as successful. A project whose `GHDL_Libraries` names a library without any source file can therefore stop at that library now; take it off the list.
 - A pull for the platform of the setting **Image Platform** that the registry refuses is tried again without a platform, whichever way the daemon reports the refusal. Previously, a refusal inside an answer that had already begun ended the pull. An error line now names the platform and the reason.
 - When a pull under the policy `always` fails and an older image is there, an error line names the reason and the local image that the run uses. Previously, only the log level `Verbose` showed a failed pull, and not every one.
+- A changed **Custom Daemon Socket** applies to the next run and to the next refresh of the Container Dashboard. Previously, it applied after a restart of OneWare Studio alone. When nothing answers at the new address, the run fails and does not go to the engine used before.
 
 ## [1.2.9] - 2026-12-22
 

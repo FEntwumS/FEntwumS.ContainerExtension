@@ -233,7 +233,7 @@ internal sealed class ContainerRunner
         var trackByName = !string.IsNullOrEmpty(containerName);
         if (trackByName)
         {
-            ContainerReaper.Track(containerName!, autoRemove);
+            ContainerReaper.Track(_client, containerName!, autoRemove);
         }
 
         string containerId;
@@ -250,7 +250,7 @@ internal sealed class ContainerRunner
             }
             throw;
         }
-        ContainerReaper.Track(containerId, autoRemove);
+        ContainerReaper.Track(_client, containerId, autoRemove);
         if (trackByName)
         {
             ContainerReaper.Untrack(containerName!);
