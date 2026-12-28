@@ -74,6 +74,8 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
     // The key for a tool's access to the project in the same places: rw mounts it writable, ro read-only.
     public const string StrategyConfigurationWorkspaceKey = "docker.workspace";
     public const string FallbackImage = "hdlc/ghdl:yosys";
+    // The hint of the setting Container Runtime Path, in the settings of OneWare and in the dashboard's form.
+    internal const string RuntimePathHint = "Leave empty for docker from the PATH, or set the absolute path of the docker or podman executable.";
 
     // The project's own full-flow toolchain image (built locally via "Build Local Image" or
     // build_oss_cad_suite.sh; NOT published to Docker Hub). Under the local-build-only model it is the
@@ -218,7 +220,7 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, ExtraFlagsSetting, new TextBoxSetting("Extra Container Labels", "", "Space-separated key=value labels attached to the container (e.g. env=prod team=fpga); -p host:container publishes a port, on 127.0.0.1 unless the mapping names an address."));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DashboardRefreshSetting, new ComboBoxSetting("Dashboard Refresh", "Manual", ["Manual", "2s", "5s", "10s", "15s", "30s", "60s", "120s"]));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, TelemetryRetentionSetting, new ComboBoxSetting("Telemetry Retention", "25", ["None", "25", "50", "100", "250", "500", "1000", "Unlimited"]));
-        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DockerRuntimePathSetting, new FilePathSetting("Container Runtime Path", "", "Leave empty to auto-detect docker/podman on PATH, or set an absolute path to the runtime executable.", null, ValidateRuntimePath));
+        settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DockerRuntimePathSetting, new FilePathSetting("Container Runtime Path", "", RuntimePathHint, null, ValidateRuntimePath));
         settingsService.RegisterSetting(SettingsCategoryBinary, SettingsSubCategoryEngine, DaemonSocketSetting, new TextBoxSetting("Custom Daemon Socket", "", "Optional: Override DOCKER_HOST.") { Validator = DaemonSocketValidatorInstance });
         // Default to bypass: the named-pipe host-process check is Windows-only and yields false positives on
         // common non-default daemon setups (WSL2 relays, rootless/remote engines), where it would block

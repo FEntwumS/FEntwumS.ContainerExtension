@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Execution History records the digest by which the registry of the image knows it, so the reference that **Pin** copies can be pulled on every machine. Previously, it recorded the ID of the image on this machine, which in Docker's classic image store is not the digest at the registry. An image without such a digest, such as one built on this machine, is recorded with `local:` before its ID. Its entries have no **Pin** anymore, nor have those of the locally built toolchain image and of runs on the host.
 - **Pin** on a run whose image was already named with a digest copies a reference with one digest. Previously, it added a second one, which makes no valid reference.
 - When the `.env` file of the working directory cannot be read, an error line names the file and says that the run goes on without its variables. Previously, only the error log did.
+- The hint of the setting **Container Runtime Path** says that an empty field means `docker` from the `PATH`. Previously, it promised to find Podman as well.
 
 ### Documentation
 
