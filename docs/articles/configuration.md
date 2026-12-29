@@ -103,7 +103,7 @@ A tool that needs another access sets `docker.workspace` to `rw` or `ro`, in upp
 
 ## Environment Variables
 
-The extension automatically loads environment variables from a `.env` file in the tool's working directory; when the working directory lies below the project root, a `.env` file in the root is not read. The file follows the rule of a path argument: when it is a symbolic link, it has to lead to a file inside the mounted folder; otherwise the run fails with an error that names it. This is useful for CI/CD integration:
+The extension automatically loads environment variables from a `.env` file in the tool's working directory; when the working directory lies below the project root, a `.env` file in the root is not read. The file follows the rule of a path argument: when it is a symbolic link, it has to lead to a file inside the mounted folder; otherwise the run fails with an error that names it. The check runs when the run is built; a short window between it and the reading of the file remains, as with the binds. This is useful for CI/CD integration:
 
 ```env
 # .env file in the tool's working directory
