@@ -1403,7 +1403,7 @@ public partial class DockerDiagnosticsView : UserControl
                 });
             }
         });
-            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and removes the image it replaces, unless that one has another tag or a container.");
+            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and removes the image it replaces, unless that one has another tag, a container or no digest of its registry.");
             AutomationProperties.SetName(btn, "Check for toolchain updates and pull");
 
             row.Children.Add(btn);

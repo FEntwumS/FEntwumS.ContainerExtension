@@ -12,7 +12,13 @@ public sealed class ReplacedImageTests
 {
     private const string Reference = "hdlc/impl:latest";
 
-    private static ImagesListResponse Image(string id, params string[] tags) => new() { ID = id, RepoTags = tags };
+    // An image as the engine lists it once it was pulled: with a digest for the repository of each of its tags.
+    private static ImagesListResponse Image(string id, params string[] tags) => new()
+    {
+        ID = id,
+        RepoTags = tags,
+        RepoDigests = [.. tags.Where(tag => tag[0] != '<').Select(tag => $"{tag[..tag.LastIndexOf(':')]}@sha256:{new string('a', 64)}")],
+    };
 
     private static ContainerListResponse ContainerOf(string imageId) => new() { ID = "c", ImageID = imageId, State = "exited" };
 
@@ -54,6 +60,18 @@ public sealed class ReplacedImageTests
         // The lists are the last ones known, since the engine refused a new one.
         Assert.Null(DockerImageManager.FindReplacedImage(Reference, new DockerImageManager.LastKnownImageCollection(before), after, []));
         Assert.Null(DockerImageManager.FindReplacedImage(Reference, before, new DockerImageManager.LastKnownImageCollection(after), []));
+    }
+
+    // An image that was built or loaded here under the name has no digest of the registry, so nobody else has it.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("me/impl@sha256:0")]
+    public void FindReplacedImage_KeepsAnImageThatNoRegistryKnowsByTheName(string? digest)
+    {
+        var mine = Image("mine", Reference);
+        mine.RepoDigests = digest is null ? null : [digest];
+
+        Assert.Null(DockerImageManager.FindReplacedImage(Reference, [mine], [Image("mine"), Image("new", Reference)], []));
     }
 
     [Theory]

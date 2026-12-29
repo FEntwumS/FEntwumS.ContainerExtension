@@ -1,3 +1,4 @@
+using ContainerExtension.Validations;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 
@@ -221,9 +222,10 @@ public sealed class DockerImageManager : IDisposable
 
     /// <summary>
     /// The ID of the image that a pull of <paramref name="reference"/> has replaced and that nothing needs any more: the
-    /// reference named it <paramref name="before"/> the pull and names another one <paramref name="after"/> it, and
-    /// neither a tag nor one of the <paramref name="containers"/> is left on it. Null in every other case, and when the
-    /// lists do not show it for certain, since a removed image cannot be brought back.
+    /// reference named it <paramref name="before"/> the pull and names another one <paramref name="after"/> it, neither a
+    /// tag nor one of the <paramref name="containers"/> is left on it, and it has a digest of the registry, which one that
+    /// was built or loaded here lacks in the classic image store of Docker. Null in every other case, and when the lists do
+    /// not show it for certain, since a removed image that no registry has cannot be brought back.
     /// </summary>
     internal static string? FindReplacedImage(
         string reference, IList<ImagesListResponse> before, IList<ImagesListResponse> after, IList<ContainerListResponse> containers)
@@ -238,9 +240,12 @@ public sealed class DockerImageManager : IDisposable
         {
             return null;
         }
+        var repository = DockerImageFormatValidation.RepositoryOf(reference);
+        var isFromRegistry = before.Where(image => string.Equals(image.ID, replaced, StringComparison.Ordinal))
+            .SelectMany(image => image.RepoDigests ?? []).Any(digest => DockerImageFormatValidation.RepositoryOf(digest) == repository);
         var isLeftOver = after.Any(image => string.Equals(image.ID, replaced, StringComparison.Ordinal) && IsUnusedImage(image));
         var isInUse = containers.Any(container => string.Equals(container.ImageID, replaced, StringComparison.Ordinal));
-        return isLeftOver && !isInUse ? replaced : null;
+        return isFromRegistry && isLeftOver && !isInUse ? replaced : null;
     }
 
     // The ID of the image that carries the tag; null for none, for more than one, and for a digest, which is no tag.

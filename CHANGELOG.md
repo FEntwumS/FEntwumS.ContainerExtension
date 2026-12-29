@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The log window follows new lines only while its end is in view. Previously, new lines took a reader who had scrolled up back to the end.
 - The Container Dashboard puts the focus into its search box when it opens, and not later. Previously, it did so once the registry of the default image had answered, up to 15 seconds later, so what was typed in the editor went into the search box. Until then, it did not refresh itself either.
 - A changed **Dashboard Refresh** applies as soon as the settings are saved in the dashboard. Previously, it applied only when the dashboard was opened again.
-- **Check for Updates & Pull** removes only the image that its pull replaces, and keeps it when it has another tag or a container. Previously, it removed every image from the engine that had neither a tag nor a container, those of other projects included.
+- **Check for Updates & Pull** removes only the image that its pull replaces, and keeps it when it has another tag, a container or no digest of its registry, which an image built on this machine lacks in Docker's classic image store. Previously, it removed every image from the engine that had neither a tag nor a container, those of other projects included.
 
 ### Documentation
 
