@@ -69,4 +69,22 @@ public sealed class ExecutionHistorySizeTests : IDisposable
 
         Assert.Equal(expected, DockerDiagnosticsView.RunFigures(totalRuns, successRate, avgDuration, ContainerTelemetry.LeavesOutSuccessfulRuns));
     }
+
+    // After a successful run the history is empty at the first two levels, the default among them.
+    [Theory]
+    [InlineData("Errors Only", true)]
+    [InlineData("Off", true)]
+    [InlineData("Info", false)]
+    [InlineData("Verbose", false)]
+    public void EmptyHistory_NamesTheLogLevelThatLeavesARunOut(string logLevel, bool leavesOut)
+    {
+        ContainerTelemetry.LogLevelChecker = () => logLevel;
+        ContainerTelemetry.LogExecution("img:latest", "yosys", durationSeconds: 2, exitCode: 0);
+
+        var text = DockerDiagnosticsView.EmptyHistory(ContainerTelemetry.LeavesOutSuccessfulRuns, ContainerTelemetry.LeavesOutEveryRun);
+
+        Assert.Equal(leavesOut ? 0 : 1, ContainerTelemetry.GetRecentEntriesWithStats(50).totalRuns);
+        Assert.Equal(leavesOut, text.Contains($"The Log Level {logLevel} ", StringComparison.Ordinal));
+        Assert.Equal(leavesOut, text.Contains("set Log Level to Info with Configure Settings...", StringComparison.Ordinal));
+    }
 }

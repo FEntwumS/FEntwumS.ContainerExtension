@@ -101,6 +101,9 @@ public static partial class ContainerTelemetry
     /// </summary>
     internal static bool LeavesOutSuccessfulRuns => CurrentLogLevelRank == 1;
 
+    /// <summary>Gets a value indicating whether the log level records no run at all.</summary>
+    internal static bool LeavesOutEveryRun => CurrentLogLevelRank == 0;
+
     private static System.Threading.Channels.Channel<TelemetryErrorEntry> ErrorChannel =
         System.Threading.Channels.Channel.CreateUnbounded<TelemetryErrorEntry>(new System.Threading.Channels.UnboundedChannelOptions
         {

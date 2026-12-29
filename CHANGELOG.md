@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The image list of the Container Dashboard shows a changed tag, and an image that takes the place of one of the same size, with the next refresh. Previously, it was drawn again only when the number of the images or their total size had changed.
 - A search in the Container Dashboard while the engine does not answer filters the Execution History alone. Previously, it brought back the containers and images of the last answer, a container that ran then as running and with a **Stop** button.
 - **Save Logs** in the log window of a container writes every line the window has, whatever its filter shows, and its tooltip names the limit of 2,500 lines. Previously, it wrote the lines that passed the filter alone while the tooltip promised the full log. The window also asks the engine for the last 2,500 lines instead of 500.
+- An empty Execution History names the log level that keeps it empty, and where to change it. Previously, it asked to run a tool even after a successful run, which the default level `Errors Only` does not record, nor does `Off`.
+
+### Documentation
+
+- The getting-started guide says that the Execution History shows a successful run only from the log level `Info` on. Previously, it sent every reader there after the first run.
 
 ### Tests
 
@@ -25,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
 - New tests check what **Save Logs** writes and how many lines the log window asks for.
+- New tests check the sentence of an empty Execution History at every log level.
 
 ## [1.2.10] - 2026-12-29
 

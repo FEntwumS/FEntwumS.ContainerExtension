@@ -55,7 +55,9 @@ If the search finds nothing, first add the manifest link
      [Workspace Access](configuration.md#workspace-access) gives the full rules
    - Execute the tool inside the container
    - Stream output back to the IDE
-5. View execution details in the Container Dashboard's **Execution History** section
+5. The Container Dashboard's **Execution History** section lists the runs that failed or were cancelled. To
+   see successful runs there as well, choose **Configure Settings...** in the dashboard and set **Log Level** to
+   `Info` before the run; the default level, `Errors Only`, does not record them
 
 ## Dashboard Features
 
