@@ -16,8 +16,9 @@ public sealed class DockerConnectionProvider : IDisposable
 
     private SystemInfoResponse? _cachedSystemInfo;
     private long _systemInfoCacheExpiration;
-    // While /info stalls, when the next run asks it again.
-    private long _runsAskAgainAt;
+    // Whether the last question ran out of its time. A run then asks again but waits only this long for the answer.
+    private volatile bool _systemInfoStalls;
+    private static readonly TimeSpan StalledInfoPatience = TimeSpan.FromMilliseconds(250);
     private readonly System.Threading.Lock _systemInfoLock = new();
 
     private Task<SystemInfoResponse?>? _activeSystemInfoTask;
@@ -121,19 +122,19 @@ public sealed class DockerConnectionProvider : IDisposable
 
     /// <summary>
     /// Asks for the system info before a run is built, which takes it from <see cref="CachedSystemInfo"/>. Some engines
-    /// can stall /info while everything a run needs works, so once a question ran out of its time, no run waits for
-    /// another one for a minute. The dashboard asks at every refresh.
+    /// can stall /info while everything a run needs works, so once a question ran out of its time, a run asks again
+    /// without waiting for more than a moment, until an answer has come. An answer that comes later serves the next run.
     /// </summary>
     internal async Task RefreshSystemInfoForRunAsync(CancellationToken ct)
     {
-        lock (_systemInfoLock)
+        try
         {
-            if (Environment.TickCount64 < _runsAskAgainAt)
-            {
-                return;
-            }
+            await GetSystemInfoAsync(ct).WaitAsync(_systemInfoStalls ? StalledInfoPatience : Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
         }
-        await GetSystemInfoAsync(ct).ConfigureAwait(false);
+        catch (TimeoutException)
+        {
+            // The run is built from the last answer.
+        }
     }
 
     public async Task<SystemInfoResponse?> GetSystemInfoAsync(CancellationToken ct = default)
@@ -180,19 +181,7 @@ public sealed class DockerConnectionProvider : IDisposable
             return null;
         }
 
-        try
-        {
-            await _connectionSemaphore.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // Provider disposed concurrently while acquiring the connection gate.
-            lock (_stateLock)
-            {
-                _lastSystemInfoSucceeded = false;
-            }
-            return null;
-        }
+        // Beside a ping, not in turn with it: a stalled /info would hold back the ping that the next run begins with.
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -213,8 +202,8 @@ public sealed class DockerConnectionProvider : IDisposable
                 {
                     _cachedSystemInfo = info;
                     _systemInfoCacheExpiration = Environment.TickCount64 + 10_000; // Cache for 10 seconds
-                    _runsAskAgainAt = 0;
                 }
+                _systemInfoStalls = false;
                 return info;
             }
             catch (OperationCanceledException)
@@ -223,10 +212,7 @@ public sealed class DockerConnectionProvider : IDisposable
                 {
                     _lastSystemInfoSucceeded = false;
                 }
-                lock (_systemInfoLock)
-                {
-                    _runsAskAgainAt = Environment.TickCount64 + 60_000;
-                }
+                _systemInfoStalls = true;
                 return null;
             }
             catch (ObjectDisposedException)
@@ -252,8 +238,6 @@ public sealed class DockerConnectionProvider : IDisposable
         }
         finally
         {
-            try { _connectionSemaphore.Release(); }
-            catch (ObjectDisposedException) { /* provider disposed concurrently; nothing to release */ }
             lock (_systemInfoLock)
             {
                 _activeSystemInfoTask = null;

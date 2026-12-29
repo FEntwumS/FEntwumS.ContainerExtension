@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An entry of the Execution History that release 1.2.10 or earlier wrote has no **Pin** anymore. Up to 1.2.9, the log held the ID of the image on this machine as its digest, so the copied reference named an image that no registry knows. The log now has the key `image_digest` instead of `digest`.
 - A progress display that goes back to the start of its line, such as that of a programmer, shows each step at once, as in a native run, and so does the log window. Previously, a carriage return without a line feed ended no line, so all steps came together when the tool ended the line. A line of more than 8 MiB is passed on in parts instead of being dropped.
 - The output that is still on its way when a tool has ended is read to its end. Previously, a run dropped what came later than 5 s after the end of the tool and still counted as successful. When the engine does not end the output, a warning now says that the last lines can be missing.
+- A rootless engine that answers its first question late is treated as rootless from the next run after its answer on. Previously, no run asked again for a minute, and until then a tool could not write into the project. A run still does not wait for an engine that does not answer this question.
 
 ### Documentation
 
