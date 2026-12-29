@@ -1350,7 +1350,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             outcome?.RecordExit(exitCode);
             return (exitCode == 0, result.output);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             wasCancelled = true;
             outcome?.RecordCancellation();
@@ -1366,8 +1366,12 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 _console.SdkLog(command, $"[Docker SDK] {errorMessage}", RankInfo);
             return (false, "Cancelled");
         }
-        catch (Exception ex)
+        catch (Exception failure)
         {
+            // The client cancels a request that stays without an answer for too long, which is no cancellation of the run.
+            var ex = failure is OperationCanceledException
+                ? new DockerExecutionException("The container engine did not answer in time. Restart the engine if this happens again.", failure)
+                : failure;
             errorMessage = ScrubUserPaths(ex.Message);
             var namedPipe = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
             var err = ScrubUserPaths($"[Docker SDK Error] {ex.GetType().Name}: {ex.Message}") + FailureHints(ex, image, namedPipe);

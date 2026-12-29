@@ -79,6 +79,17 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
     public string? SystemInfo { get; set; }
 
+    /// <summary>
+    /// When set, runs before the answer to the request that waits for a container to end. An <see cref="IOException"/>
+    /// it throws breaks that connection without an answer.
+    /// </summary>
+    public Action? OnContainerWait { get; set; }
+
+    /// <summary>
+    /// The body of the answer to the request that waits for a container to end; when null, it carries <see cref="ExitCode"/>.
+    /// </summary>
+    public string? WaitAnswer { get; set; }
+
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
 
@@ -223,7 +234,8 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
-                return JsonAnswer("200 OK", $"{{\"StatusCode\":{ExitCode}}}");
+                OnContainerWait?.Invoke();
+                return JsonAnswer("200 OK", WaitAnswer ?? $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
                 return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
             case "DELETE":
@@ -273,9 +285,16 @@ internal sealed class DockerDaemonDouble : IDisposable
         return (string.Empty, string.Empty);
     }
 
-    public void Dispose()
+    /// <summary>Stops as a daemon does that ends: open connections break, and new ones are refused.</summary>
+    public void Stop()
     {
         _stop.Cancel();
+        _listener.Stop();
+    }
+
+    public void Dispose()
+    {
+        Stop();
         _listener.Dispose();
         try
         {

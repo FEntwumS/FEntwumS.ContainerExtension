@@ -188,6 +188,23 @@ internal sealed class ContainerRunner
         return new ResourceProfile(Interlocked.Read(ref peakMemory), Math.Round(Volatile.Read(ref maxCpu), 1), sampleCount, false);
     }
 
+    private const string EngineStopped = "The container engine stopped while the tool ran, so how the tool ended is unknown. Start the engine and run the tool again.";
+
+    private async Task<bool> EngineAnswersAsync(CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await _client.System.PingAsync(limit.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     internal async Task<(long exitCode, string output, bool wasCancelled, ResourceProfile? profile)> RunContainerAsync(
       CreateContainerParameters createParams, ToolCommand command, CancellationToken ct, HandlerVerdict? verdict = null)
     {
@@ -401,13 +418,24 @@ internal sealed class ContainerRunner
             try
             {
                 var wait = await _client.Containers.WaitContainerAsync(containerId, ct).ConfigureAwait(false);
-                exitCode = wait.StatusCode;
+                // An engine that ends while the request waits can end its answer before anything stands in it.
+                exitCode = (wait ?? throw new DockerExecutionException(EngineStopped)).StatusCode;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 Volatile.Write(ref wasCancelledFlag, 1);
                 // The strategy reports the cancellation to the host; this notice is a diagnostic, not output of the tool.
                 _console.SdkLog(command, "[Docker SDK] Container execution was cancelled.", RankInfo);
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or DockerApiException or DockerExecutionException))
+            {
+                // The connection broke. Only when no engine answers any more is that known to be why.
+                if (await EngineAnswersAsync(ct).ConfigureAwait(false))
+                {
+                    throw;
+                }
+                ct.ThrowIfCancellationRequested();
+                throw new DockerExecutionException(EngineStopped, ex);
             }
 
             if (statsCts != null) await statsCts.CancelAsync().ConfigureAwait(false);
