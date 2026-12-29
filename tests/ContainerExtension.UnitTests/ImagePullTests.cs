@@ -122,6 +122,30 @@ public sealed class ImagePullTests : IDisposable
         Assert.Single(feedback.Errors, line => line.Contains("linux/amd64", StringComparison.Ordinal) && line.Contains(Reason, StringComparison.Ordinal));
     }
 
+    // A mirror can be configured with a login in its address, which the engine then repeats in its message. The run goes
+    // on with a local image and fails without one; the line of either shows the address without the login.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_LoginInTheReasonOfAPull_IsMasked(bool imageIsHere)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = imageIsHere ? () => { } : null;
+        daemon.OnImagePull = _ => ("500 Internal Server Error", "{\"message\":\"Get https://name:password@mirror.example/v2/: EOF\"}");
+        daemon.RunsContainers = true;
+        using var provider = ProviderFor(port, "always");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, "hdlc/ghdl:yosys");
+        var feedback = new RecordingRunFeedback();
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = feedback };
+
+        var (success, _) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(imageIsHere, success);
+        Assert.Contains(feedback.Errors, line => line.Contains("https://***:***@mirror.example", StringComparison.Ordinal));
+        Assert.DoesNotContain(feedback.Errors, line => line.Contains("password", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -670,7 +670,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return false;
     }
 
-    private static string ScrubUserPaths(string? input)
+    // What a line for the host shows of a message: a login in an address, the home folder and the account name masked.
+    internal static string ScrubUserPaths(string? input)
     {
         if (string.IsNullOrEmpty(input))
         {
