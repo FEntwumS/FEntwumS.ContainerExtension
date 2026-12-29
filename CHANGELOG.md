@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The toolchain image is built from the OSS CAD Suite release 2026-12-29, which Build Local Image offers as `Pinned 2026-12-29 (recommended)`, instead of 2026-12-21; the tarball is checked against the SHA-256 that GitHub reports for that release asset.
+- The toolchain image is built from the OSS CAD Suite release 2026-12-29, which Build Local Image offers as `Pinned 2026-12-29 (recommended)`, instead of 2026-12-21; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image takes 3.59 GB. Small designs were built with it for iCE40, ECP5, Gowin and GateMate, simulated with Icarus Verilog, Verilator and GHDL, and proven with SymbiYosys.
 - A build of the toolchain image with a new pin installs the packages of Ubuntu again. Previously, a machine that had built the image before took them from the build cache in their old state.
 - The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
 - The working directory of a run follows the same rule: with symbolic links resolved, it lies inside the project folder it is named in. Otherwise the run fails with an error that names both.
