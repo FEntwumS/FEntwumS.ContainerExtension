@@ -80,6 +80,9 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
     public string? SystemInfo { get; set; }
 
+    /// <summary>When set, runs before the answer to <c>GET /info</c>, so that a test can hold that answer back.</summary>
+    public Action? OnSystemInfo { get; set; }
+
     /// <summary>
     /// When set, runs before the answer to the request that waits for a container to end. An <see cref="IOException"/>
     /// it throws breaks that connection without an answer.
@@ -163,6 +166,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 if (isImageInspect)
                 {
                     onImageInspect?.Invoke();
+                }
+                if (path.EndsWith("/info", StringComparison.Ordinal))
+                {
+                    OnSystemInfo?.Invoke();
                 }
                 if (path.Contains("/containers/create", StringComparison.Ordinal))
                 {

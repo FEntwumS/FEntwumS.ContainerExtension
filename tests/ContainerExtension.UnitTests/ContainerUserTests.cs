@@ -144,6 +144,39 @@ public sealed class ContainerUserTests : IDisposable
         Assert.False(DockerConnectionProvider.IsRootless(info));
     }
 
+    // Some engines stall /info while everything a run needs works. The first run waits for it until its time is up; the
+    // next one does not wait again. The dashboard still asks.
+    [Fact]
+    public async Task RunsAfterAStalledInfo_DoNotWaitForItAgain()
+    {
+        using var testEnded = new ManualResetEventSlim();
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.RunsContainers = true;
+        daemon.OnImageInspect = () => { };
+        daemon.OnSystemInfo = () => testEnded.Wait(TimeSpan.FromSeconds(60));
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        int Questions() => daemon.Paths.Count(path => path.EndsWith("/info", StringComparison.Ordinal));
+        async Task<bool> RunAsync() => (await strategy.ExecuteAsync(new ToolCommand
+        {
+            Executable = "yosys",
+            ToolName = "yosys",
+            WorkingDirectory = Path.GetTempPath(),
+            CommandArguments = [new TestCommandArgument("-V")]
+        }, TestContext.Current.CancellationToken)).success;
+
+        Assert.True(await RunAsync());
+        Assert.True(await RunAsync());
+        Assert.Equal(1, Questions());
+
+        testEnded.Set();
+        await strategy.GetSystemInfoAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(2, Questions());
+    }
+
     [Fact]
     public void IsRootless_IsFalseWithoutSystemInfo()
     {

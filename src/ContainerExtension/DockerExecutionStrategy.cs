@@ -1275,7 +1275,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             // Only the engine knows whether it is rootless, which decides the user of the run, and how many processors it
             // has. The run is built from the last answer; until there is one, the engine counts as rootful.
-            await ConnectionProvider.GetSystemInfoAsync(ct).ConfigureAwait(false);
+            await ConnectionProvider.RefreshSystemInfoForRunAsync(ct).ConfigureAwait(false);
 
             if (!OperatingSystem.IsWindows())
             {

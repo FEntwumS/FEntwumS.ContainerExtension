@@ -16,6 +16,8 @@ public sealed class DockerConnectionProvider : IDisposable
 
     private SystemInfoResponse? _cachedSystemInfo;
     private long _systemInfoCacheExpiration;
+    // While /info stalls, when the next run asks it again.
+    private long _runsAskAgainAt;
     private readonly System.Threading.Lock _systemInfoLock = new();
 
     private Task<SystemInfoResponse?>? _activeSystemInfoTask;
@@ -117,6 +119,23 @@ public sealed class DockerConnectionProvider : IDisposable
         }
     }
 
+    /// <summary>
+    /// Asks for the system info before a run is built, which takes it from <see cref="CachedSystemInfo"/>. Some engines
+    /// can stall /info while everything a run needs works, so once a question ran out of its time, no run waits for
+    /// another one for a minute. The dashboard asks at every refresh.
+    /// </summary>
+    internal async Task RefreshSystemInfoForRunAsync(CancellationToken ct)
+    {
+        lock (_systemInfoLock)
+        {
+            if (Environment.TickCount64 < _runsAskAgainAt)
+            {
+                return;
+            }
+        }
+        await GetSystemInfoAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task<SystemInfoResponse?> GetSystemInfoAsync(CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -194,6 +213,7 @@ public sealed class DockerConnectionProvider : IDisposable
                 {
                     _cachedSystemInfo = info;
                     _systemInfoCacheExpiration = Environment.TickCount64 + 10_000; // Cache for 10 seconds
+                    _runsAskAgainAt = 0;
                 }
                 return info;
             }
@@ -202,6 +222,10 @@ public sealed class DockerConnectionProvider : IDisposable
                 lock (_stateLock)
                 {
                     _lastSystemInfoSucceeded = false;
+                }
+                lock (_systemInfoLock)
+                {
+                    _runsAskAgainAt = Environment.TickCount64 + 60_000;
                 }
                 return null;
             }
