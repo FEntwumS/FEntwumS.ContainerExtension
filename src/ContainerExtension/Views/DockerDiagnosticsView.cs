@@ -493,28 +493,8 @@ public partial class DockerDiagnosticsView : UserControl
                 return; // Prevent duplicate handlers on dock/undock cycles
             }
             _hasAttached = true;
-            try
-            {
-                await RefreshAllAsync();
-            }
-            catch (Exception ex)
-            {
-                ContainerTelemetry.TrackError("DockerDiagnosticsView", "RefreshAllAsync_Attach", ex);
-            }
-            try
-            {
-                await PopulateToolchainEnvironmentAsync();
-            }
-            catch (Exception ex)
-            {
-                ContainerTelemetry.TrackError("DockerDiagnosticsView", "PopulateToolchainEnvironment_Attach", ex);
-            }
-            // If the control detached during the awaits above, DetachedFromVisualTree already ran and reset
-            // _hasAttached; do not create a subscription that would then never be disposed (leaking the view).
-            if (!_hasAttached)
-            {
-                return;
-            }
+            // Before anything is asked: neither the focus nor the countdown may wait for the daemon or, below, for the
+            // registry, whose answer can take 15 seconds. Emits the current value at once, which starts the first refresh.
             _isVisibleSubscription?.Dispose();
             _isVisibleSubscription = this.GetObservable(IsVisibleProperty).Subscribe(visible =>
             {
@@ -533,10 +513,9 @@ public partial class DockerDiagnosticsView : UserControl
                             Dispatcher.UIThread.Post(() => { _searchBox.Focus(); });
                             _hasFocusedOnce = true;
                         }
-                        else
-                        {
-                            _ = RefreshAllSafeAsync();
-                        }
+                        // Begun before the timer and so not cancelled with it: a dashboard hidden during this refresh
+                        // would otherwise show the daemon as offline.
+                        _ = RefreshAllSafeAsync();
                         StartAutoRefreshTimer();
                     }
                     else
@@ -549,7 +528,14 @@ public partial class DockerDiagnosticsView : UserControl
                     ContainerTelemetry.TrackError("DockerDiagnosticsView", "AutoRefresh_IsVisible", ex);
                 }
             });
-            StartAutoRefreshTimer();
+            try
+            {
+                await PopulateToolchainEnvironmentAsync();
+            }
+            catch (Exception ex)
+            {
+                ContainerTelemetry.TrackError("DockerDiagnosticsView", "PopulateToolchainEnvironment_Attach", ex);
+            }
         });
         AttachedToVisualTree += (_, _) =>
         {
@@ -830,7 +816,7 @@ public partial class DockerDiagnosticsView : UserControl
 
     /// <summary>
     /// Starts the auto-refresh and countdown timers based on the Dashboard Refresh setting.
-    /// Called once after the initial data load completes.
+    /// Called when the dashboard appears.
     /// Stops any existing timers first to prevent GC pressure from rapid dock/undock cycles.
     /// </summary>
     private void StartAutoRefreshTimer()
@@ -1261,19 +1247,11 @@ public partial class DockerDiagnosticsView : UserControl
         });
 
         List<string> tags = new();
-        var refreshCts = _refreshCts;
-        CancellationToken refreshCt = default;
         try
         {
-            refreshCt = refreshCts?.Token ?? default;
-        }
-        catch (ObjectDisposedException)
-        {
-            refreshCt = default;
-        }
-        try
-        {
-            tags = await ContainerExtension.Registry.RegistryClient.FetchTagsAsync(currentImage, refreshCt).ConfigureAwait(false);
+            // Not tied to the refresh timer: a dashboard hidden meanwhile would then say that the image has no tags. The
+            // registry client gives up on its own.
+            tags = await ContainerExtension.Registry.RegistryClient.FetchTagsAsync(currentImage, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
