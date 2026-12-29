@@ -105,12 +105,14 @@ dotnet test OneWare.ContainerExtension.slnx -c Release
 
 Without the fixtures, the tests that need them fail instead of being skipped.
 
-On a Mac with an Apple chip, pull the two `hdlc/*` images that are published for `linux/amd64` alone before
-the first run, since the engine finds no build for the Mac's own processor and ten tests fail without them:
+On a Mac with an Apple chip, pull the `hdlc/*` images of the tests before the first run. They are published
+for `linux/amd64` alone, so a pull that names no platform can find no build for the Mac's own processor, and
+the tests that use the image then fail:
 
 ```bash
-docker pull --platform linux/amd64 hdlc/formal:latest
-docker pull --platform linux/amd64 hdlc/nextpnr:latest
+for image in formal:latest ghdl:yosys iverilog:latest nextpnr:latest verilator:latest; do
+  docker pull --platform linux/amd64 "hdlc/$image"
+done
 ```
 
 ## Code style

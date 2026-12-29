@@ -481,13 +481,18 @@ internal static partial class DaemonEndpointValidator
         return candidates;
     }
 
-    internal static async Task<(Uri uri, string runtime)> ProbeUnixSocketAsync(CancellationToken ct = default)
+    /// <summary>
+    /// The socket of the engine to use and the name of that engine: the first candidate that answers, else one that
+    /// left a trace on this machine. Without any, the name is empty and the socket Docker's default one, where an engine
+    /// installed later would answer.
+    /// </summary>
+    internal static async Task<(Uri uri, string runtime)> ProbeUnixSocketAsync(IReadOnlyList<(string path, string name)>? candidates = null, CancellationToken ct = default)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         await EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
         var uid = _cachedUid ?? "1000";
 
-        var candidates = UnixSocketCandidates(home, uid, OperatingSystem.IsLinux());
+        candidates ??= UnixSocketCandidates(home, uid, OperatingSystem.IsLinux());
 
         foreach (var (path, name) in candidates)
         {
@@ -548,7 +553,7 @@ internal static partial class DaemonEndpointValidator
             }
         }
 
-        return (new Uri("unix:///var/run/docker.sock"), RefineRuntimeLabel("/var/run/docker.sock", "docker (default)"));
+        return (new Uri("unix:///var/run/docker.sock"), "");
     }
 
     // The probe candidates carry a static label, but /var/run/docker.sock is commonly a symlink into a

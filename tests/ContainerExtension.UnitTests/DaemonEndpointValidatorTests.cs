@@ -60,6 +60,33 @@ public sealed class DaemonEndpointValidatorTests
         Assert.DoesNotContain("/run/user/501/docker.sock", paths);
     }
 
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "stopped engine")]
+    public async Task ProbeUnixSocketAsync_NamesAnEngineOnlyWhenItLeftATrace(bool leftItsSocket, string runtime)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // POSIX-only: the probe looks for Unix domain sockets
+        }
+        var socket = Path.Combine(Path.GetTempPath(), $"probe-{Guid.NewGuid():N}.sock");
+        try
+        {
+            if (leftItsSocket)
+            {
+                await File.WriteAllTextAsync(socket, "", TestContext.Current.CancellationToken);
+            }
+
+            var probed = await DaemonEndpointValidator.ProbeUnixSocketAsync([(socket, "stopped engine")], TestContext.Current.CancellationToken);
+
+            Assert.Equal(runtime, probed.runtime);
+        }
+        finally
+        {
+            File.Delete(socket);
+        }
+    }
+
     [Fact]
     public async Task IsUnixSocketLiveAndWritableAsync_CancelledByTheCaller_ThrowsInsteadOfReportingAFailure()
     {

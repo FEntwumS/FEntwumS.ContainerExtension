@@ -31,4 +31,23 @@ public sealed class StrategyInitializationTests
         Assert.Null(ex);
         Assert.Null(strategy.Client);
     }
+
+    // Tools run on this machine only where the user allows it, which is off by default.
+    [Theory]
+    [InlineData("", false, "No container engine was found.", "a tool that runs in a container fails")]
+    [InlineData("orbstack", false, "The orbstack daemon does not answer.", "a tool that runs in a container fails")]
+    [InlineData("", true, "No container engine was found.", "tools run on this machine")]
+    public async Task UnreachableHint_SaysWhatIsMissingAndWhatBecomesOfARun(string runtime, bool allowNative, string missing, string consequence)
+    {
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, "unix:///invalid/offline/socket.sock");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.AllowNativeFallbackSetting, allowNative);
+        using var strategy = new DockerExecutionStrategy(provider);
+        await strategy.EnsureInitializedAsync(TestContext.Current.CancellationToken);
+
+        strategy.AdoptConnection(new DockerConnectionFactory.Connection(runtime, null, null, null, null, null), _ => true);
+
+        Assert.StartsWith(missing, strategy.UnreachableHint, StringComparison.Ordinal);
+        Assert.Contains(consequence, strategy.UnreachableHint, StringComparison.Ordinal);
+    }
 }

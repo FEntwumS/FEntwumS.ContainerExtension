@@ -13,13 +13,14 @@ namespace ContainerExtension.Services.Docker;
 /// </summary>
 internal static class ContainerReaper
 {
-    private static readonly ConcurrentDictionary<string, bool> Active = new(StringComparer.Ordinal);
+    // Each container with the client of its own engine: after a change of the socket, runs of two engines can be alive.
+    private static readonly ConcurrentDictionary<string, (DockerClient Client, bool AutoRemove)> Active = new(StringComparer.Ordinal);
     private static DockerClient? _clientForCleanup;
     private static int _cleanupExecuted;
     private static ConsoleCancelEventHandler? _cancelKeyPressHandler;
 
     /// <summary>Begin tracking a container (by ID or name) so it is stopped, and optionally removed, on shutdown.</summary>
-    internal static void Track(string idOrName, bool autoRemove) => Active.TryAdd(idOrName, autoRemove);
+    internal static void Track(DockerClient client, string idOrName, bool autoRemove) => Active.TryAdd(idOrName, (client, autoRemove));
 
     /// <summary>Stop tracking a container that has already been dealt with.</summary>
     internal static void Untrack(string idOrName) => Active.TryRemove(idOrName, out _);
@@ -49,9 +50,8 @@ internal static class ContainerReaper
 
     /// <summary>
     /// Hands teardown from <paramref name="previous"/> to <paramref name="next"/> when a connection replaces
-    /// another, without reaping: runs of the previous client may still be in flight, and their containers are
-    /// reaped through the next one. Arms <paramref name="next"/> when nobody owns teardown yet; leaves another
-    /// owner alone.
+    /// another, without reaping: runs of the previous client may still be in flight, and their containers stay
+    /// tracked with it. Arms <paramref name="next"/> when nobody owns teardown yet; leaves another owner alone.
     /// </summary>
     internal static void HandOver(DockerClient? previous, DockerClient next)
     {
@@ -64,7 +64,7 @@ internal static class ContainerReaper
 
     /// <summary>
     /// Disposal counterpart of <see cref="TryArm"/>: if <paramref name="client"/> is the current owner,
-    /// unregisters the handlers and reaps its tracked containers with the still-valid client, then re-enables
+    /// unregisters the handlers and reaps the tracked containers with their still-valid clients, then re-enables
     /// reaping so a later owner can still clean up on exit. A null or non-owning client is a no-op.
     /// </summary>
     internal static void Disarm(DockerClient? client)
@@ -87,11 +87,11 @@ internal static class ContainerReaper
             }
 
             // The CAS above already nulled the owner field, so the unregistered ProcessExit handler is now a
-            // no-op and cannot perform this cleanup; run it here with the captured client. Guard against a
+            // no-op and cannot perform this cleanup; run it here. Guard against a
             // ProcessExit firing concurrently, then re-arm so a later strategy instance still cleans up on exit.
             if (Interlocked.Exchange(ref _cleanupExecuted, 1) == 0)
             {
-                ReapAll(client);
+                ReapAll();
             }
             Volatile.Write(ref _cleanupExecuted, 0);
         }
@@ -103,18 +103,16 @@ internal static class ContainerReaper
         {
             return;
         }
-        var client = _clientForCleanup;
-        if (client == null)
+        if (_clientForCleanup != null)
         {
-            return;
+            ReapAll();
         }
-        ReapAll(client);
     }
 
-    // Stops and force-removes every tracked container using the supplied client, concurrently, under a
+    // Stops and force-removes every tracked container through its own client, concurrently, under a
     // single shared time budget, rather than blocking the caller (Dispose can run on the UI thread) for up
     // to 2 s per container in sequence.
-    private static void ReapAll(DockerClient client)
+    internal static void ReapAll()
     {
         var keys = Active.Keys;
         if (keys.Count == 0)
@@ -126,9 +124,9 @@ internal static class ContainerReaper
         var tasks = new List<Task>();
         foreach (var key in keys)
         {
-            if (Active.TryRemove(key, out var shouldAutoRemove))
+            if (Active.TryRemove(key, out var tracked))
             {
-                tasks.Add(StopAndRemoveContainerAsync(client, key, shouldAutoRemove, cts.Token));
+                tasks.Add(StopAndRemoveContainerAsync(tracked.Client, key, tracked.AutoRemove, cts.Token));
             }
         }
 

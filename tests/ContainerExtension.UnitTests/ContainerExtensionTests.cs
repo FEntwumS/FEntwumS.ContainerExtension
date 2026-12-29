@@ -1392,49 +1392,6 @@ public sealed class ContainerExtensionTests : IDisposable
         Assert.Equal("abc123def456", result);
     }
 
-    [Fact]
-    public void IsTargetingEmptyGhdlLibrary_DetectsEmptyLibraryCorrectly()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"ghdl_test_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            File.WriteAllBytes(Path.Combine(tempDir, "ghdl-obj93.cf"), new byte[] { 0, 0, 0, 0 });
-
-            var cmdEmpty = new ToolCommand
-            {
-                Executable = "ghdl",
-                ToolName = "ghdl",
-                WorkingDirectory = tempDir,
-                CommandArguments = new List<ICommandArgument>
-                {
-                    new TestCommandArgument("-m"),
-                    new TestCommandArgument("--work=ghdl"),
-                    new TestCommandArgument("VHDL_Blink")
-                }
-            };
-            Assert.True(DockerExecutionStrategy.IsTargetingEmptyGhdlLibrary(cmdEmpty));
-
-            var cmdNonEmpty = new ToolCommand
-            {
-                Executable = "ghdl",
-                ToolName = "ghdl",
-                WorkingDirectory = tempDir,
-                CommandArguments = new List<ICommandArgument>
-                {
-                    new TestCommandArgument("-m"),
-                    new TestCommandArgument("--work=work"),
-                    new TestCommandArgument("VHDL_Blink")
-                }
-            };
-            Assert.False(DockerExecutionStrategy.IsTargetingEmptyGhdlLibrary(cmdNonEmpty));
-        }
-        finally
-        {
-            Directory.Delete(tempDir, true);
-        }
-    }
-
     [Theory]
     [InlineData("unix:///var/run/docker.sock with spaces", false)]
     [InlineData("tcp://127.0.0.1:2375 ", false)]

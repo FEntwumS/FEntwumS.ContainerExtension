@@ -10,7 +10,8 @@ of the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (GHDL, Yo
 Verilator, SymbiYosys) inside Docker or Podman containers without changing the user's workflow.
 It implements OneWare Studio's tool-execution strategy interface, mounts the project into a container,
 runs the tool there with its path arguments mapped into the container, and streams the output back to
-the IDE, so a build behaves identically across machines without a toolchain installed on the host.
+the IDE. No toolchain has to be installed on the host: the tools run in a container whose image fixes their
+versions.
 
 Developed as part of the Master's thesis *Design and Implementation of a Modular Architecture for the
 Transparent Integration of Containerized Execution Environments for Heterogeneous Open-Source Binaries in
@@ -107,8 +108,8 @@ flowchart TD
   library names are handled. This behavior is pinned by an adversarial path-containment test corpus
   that runs in CI.
 - A mount deny list rejects binds of critical host paths (`/etc`, `/proc`, `/sys`, `/run`, the Docker
-  socket, …); on Linux a project on a removable drive under `/run/media/`, where udisks2 mounts it, may
-  be bound.
+  socket, …) and of folders that contain one, such as `/usr`; on Linux a project on a removable drive
+  under `/run/media/`, where udisks2 mounts it, may be bound.
 - The registry client uses HTTPS, and plain HTTP only for a registry named as `localhost` or a loopback
   address; it scopes forwarded credentials to the matching host and rejects any other host name that
   resolves to a loopback or internal address (SSRF defense).

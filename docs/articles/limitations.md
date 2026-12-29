@@ -31,8 +31,9 @@ setting is on, otherwise QEMU), which is slower than native.
 
 The integration layer accommodates this through the **Image Platform** setting
 (`ContainerExtensionModule.PlatformSetting`, default `auto`), which applies to pulls. When set, it is
-attached to `ImagesCreateParameters.Platform`, and the pull retries without an explicit platform if
-the platform-pinned pull fails, falling back to the host architecture. A container is created without
+attached to `ImagesCreateParameters.Platform`, and the pull of a run retries without an explicit platform
+if the platform-pinned pull fails, falling back to the host architecture; an error line of the run gives
+the reason. A container is created without
 a platform of its own, from the image as it was pulled. Of the copied `docker run` commands, only the
 one that **Copy Docker Run** builds from the settings before the first run of a session carries
 `--platform`; the commands reconstructed from a run do not. The configuration guide documents setting
@@ -60,9 +61,19 @@ the source: a malicious or compromised registry could otherwise name an arbitrar
 A consequence by design is that split-auth private registries, where the token service lives on a
 different host than the registry endpoint, are not supported for credential forwarding. The image
 browser falls back to unauthenticated access for such registries. This is a security boundary,
-not a deficiency: pulling and running a fully qualified private image through the execution strategy
-itself is unaffected, since that path delegates to the configured engine and its native credential
-store.
+not a deficiency.
+
+## A run does not log in to a registry
+
+A run pulls a missing image through the engine's API, as do the pull at the start of OneWare Studio and
+**Update Tool Images**. Docker leaves the login to the client of that API
+([Docker Engine API](https://docs.docker.com/reference/api/engine/)), and the extension sends none. A
+registry that asks for a login therefore refuses such a pull, also after `docker login`.
+
+Pull a private image before the run, with the command line, which sends the login that `docker login`
+has stored. **Pull Image** in the Container Dashboard does this for the **Default Toolchain Image**, and
+`docker pull <image>` in a terminal for the image of a single tool. With the **Image Pull Policy**
+`if-not-present`, the default, the run then uses the image that is there.
 
 ## A folder with a colon in its path cannot be mounted
 
@@ -72,6 +83,16 @@ uses the colon as its separator. On Linux and macOS every colon counts. The run 
 before the image is pulled, with an error that names the folder and, where a symbolic link leads to
 a path with a colon, the place it resolves to. Rename the folder or move it to a path without a
 colon.
+
+## An engine on another machine does not see the project
+
+The project reaches the container as a bind mount, which the engine makes from a folder of the machine
+it runs on, not of the one OneWare Studio runs on
+([Docker documentation](https://docs.docker.com/engine/storage/bind-mounts/)). With an engine on another
+machine, set for example as `tcp://host:2375` in **Custom Daemon Socket**, a tool therefore does not find
+the project: Docker creates an empty folder there or shows what lies under the same path on that machine.
+An engine in a virtual machine on this machine, as is usual on macOS and Windows, sees the project when
+it lies in a folder shared with the virtual machine.
 
 ## Program names of OneWare Studio that the image does not carry
 

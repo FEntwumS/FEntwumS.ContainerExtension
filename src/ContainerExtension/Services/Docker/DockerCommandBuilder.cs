@@ -556,7 +556,15 @@ internal static class DockerCommandBuilder
 
         // The .env file comes from the tool's working directory, as the configuration guide says, also when the
         // project root above it is the mounted folder.
-        var envVars = ParseEnvFile(workingDirFull);
+        List<string>? envVars = null;
+        try
+        {
+            envVars = ParseEnvFile(workingDirFull, mount.RootFull);
+        }
+        catch (IOException ex)
+        {
+            DockerToolConsole.Warn(command, $"{ex.Message} The run goes on without its variables.");
+        }
         var hostVars = command.EnvironmentVariables;
         var hostCount = hostVars?.Count ?? 0;
         var envCount = (envVars?.Count ?? 0) + hostCount + 1;
@@ -707,7 +715,7 @@ internal static class DockerCommandBuilder
     // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in
     // `ghdl --synth a.vhd b.vhd -e top` or `ghdl -c a.vhd -r top`. GHDL reads its command from the first argument, so
     // a call that begins with -e, -r or -m names units only.
-    internal static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
+    private static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
     {
         var command = arguments.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
         return command is not ("-m" or "-e" or "-r" or "--elab" or "--run") && arguments.Any(a => a is "-e" or "-r");
@@ -993,9 +1001,24 @@ internal static class DockerCommandBuilder
         }
     }
 
-    internal static List<string>? ParseEnvFile(string workingDir)
+    /// <summary>
+    /// The variables of the <c>.env</c> file in <paramref name="workingDir"/>, or null when there is none. The file
+    /// follows the rule of a path argument: with every symbolic link resolved it lies inside
+    /// <paramref name="mountedFolder"/>, by default the working directory itself, or the run fails with a
+    /// <see cref="DockerExecutionException"/> that names it. A file that cannot be read throws an
+    /// <see cref="IOException"/> that names it.
+    /// </summary>
+    internal static List<string>? ParseEnvFile(string workingDir, string? mountedFolder = null)
     {
-        var envPath = Path.Combine(workingDir, ".env");
+        mountedFolder ??= workingDir;
+        var namedPath = Path.Combine(workingDir, ".env");
+        var envPath = GetCanonicalPath(namedPath);
+        if (!IsAtOrBelow(envPath, GetCanonicalPath(mountedFolder)))
+        {
+            throw new DockerExecutionException(
+                $"The environment file '{namedPath}' resolves to '{envPath}', which lies outside '{mountedFolder}', the " +
+                "folder mounted for the run. Keep the file inside that folder.");
+        }
         try
         {
             DateTime currentWriteTime;
@@ -1276,10 +1299,8 @@ internal static class DockerCommandBuilder
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            ContainerTelemetry.TrackError("DockerCommandBuilder", "ParseEnvFile failed", ex);
+            throw new IOException($"The environment file '{namedPath}' could not be read ({ex.Message}).", ex);
         }
-
-        return null;
     }
 
     private static string ResolvePhysicalPath(string path)

@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 image digest for reproducibility |
+| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine, `local:` and its ID, which this engine alone knows |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
@@ -46,6 +46,7 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 - Execution timing
 - The number of recorded runs, their average duration and, at the log levels `Info` and `Verbose`, the share of successful runs; `Errors Only` records none of these
 - One-click **Copy Docker Run** for reproducing issues outside the IDE
+- **Pin**, which copies the image of a run with its digest, a reference to exactly this image; an entry without a digest of its registry, of the locally built toolchain image or of a run on the host has none. Docker's containerd image store lists a digest for an image built on this machine too, so there such an image has **Pin** although no registry knows it
 
 ### Telemetry Management
 
@@ -78,13 +79,16 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 ### Image Pull Fails
 
-**Symptoms**: "Pull failed" error during tool execution.
+**Symptoms**: "Failed to pull image" error during tool execution, or a warning that a pull failed.
 
 **Solutions**:
 
 1. Check internet connectivity
 2. Verify the image name is correct: `docker pull hdlc/ghdl:yosys`
-3. For private registries, run `docker login` first
+3. A run does not use the login of `docker login`. For an image of a private registry, run `docker login`
+   and then **Pull Image** in the Container Dashboard, which pulls the Default Toolchain Image, or
+   `docker pull <image>` for the image of a single tool (see
+   [Limitations](limitations.md#a-run-does-not-log-in-to-a-registry))
 4. Try setting **Image Pull Policy** to `always` to force a fresh pull of a registry image; the build-only
    default image is never pulled, so rebuild it with Build Local Image instead
 

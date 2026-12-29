@@ -35,6 +35,16 @@ public sealed class RuntimePathTests
         Assert.Equal("docker", strategy.GetRuntimePath());
     }
 
+    [Fact]
+    public void Hint_NamesTheCommandThatAnEmptyPathStandsFor()
+    {
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DockerRuntimePathSetting, "");
+        using var strategy = new DockerExecutionStrategy(provider);
+
+        Assert.StartsWith($"Leave empty for {strategy.GetRuntimePath()} from the PATH,", ContainerExtensionModule.RuntimePathHint, StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(InstalledRuntimePaths))]
     public void GetRuntimePath_ReturnsTheConfiguredPathAsItIs(string configured)

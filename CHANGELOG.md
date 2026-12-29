@@ -6,9 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
+- The bind check refuses a folder that contains a critical host path as well, such as `/`, `/usr` or `/var`, or on a Mac the home folder when `/var/run/docker.sock` leads into it. Such a folder was never mounted as a project; now a run fails too when its working directory is one.
+- The quick action **Update All Images** is called **Update Tool Images** and pulls the images that the tools of OneWare Studio run in, each for the platform it has, after it has listed them and you have confirmed. Previously, it pulled every tagged image of the machine again, those of other programs included, for the platform of the setting **Image Platform**, and asked nobody.
+- The release package contains the license texts of the libraries it ships, Docker.DotNet and Newtonsoft.Json, in the folder `licenses`. The build takes them from the packages of the libraries and fails when one has none.
+
 ### Fixed
 
 - With a rootless engine, such as rootless Podman, a tool can write into the project from the first run on. Previously, until the Container Dashboard had been opened, a run used the user and group IDs of the host, and a rootless engine does not let a container with those IDs write there. A **CPU Cores Limit** above the number of processors the engine has is now also lowered to that number from the first run on.
+- `ghdl -m`, `-e` and `-r` always run and report GHDL's own output and exit code, as a native run does. Previously, a call whose library held no unit yet was not run at all and counted as successful. A project whose `GHDL_Libraries` names a library without any source file can therefore stop at that library now; take it off the list.
+- A pull for the platform of the setting **Image Platform** that the registry refuses is tried again without a platform, whichever way the daemon reports the refusal. Previously, a refusal inside an answer that had already begun ended the pull. An error line now names the platform and the reason.
+- When a pull under the policy `always` fails and an older image is there, an error line names the reason and the local image that the run uses. Previously, only the log level `Verbose` showed a failed pull, and not every one.
+- A changed **Custom Daemon Socket** applies to the next run, to the next command that the Container Dashboard runs in the terminal and to its next refresh. Previously, it applied after a restart of OneWare Studio alone. When nothing answers at the new address, the run fails and does not go to the engine used before.
+- The commands that the Container Dashboard runs in the terminal, such as **Pull Image**, **Build Local Image** and **Prune System**, go to the engine that the runs use, and a pull asks for the platform of the setting **Image Platform**. Previously, the CLI chose the engine by its own context, so an image could be pulled or built where no run found it, and a pull took the platform of the machine.
+- The Execution History records the digest by which the registry of the image knows it, so the reference that **Pin** copies can be pulled on every machine. Previously, it recorded the ID of the image on this machine, which in Docker's classic image store is not the digest at the registry. An image without such a digest, such as one built on this machine, is recorded with `local:` before its ID. Its entries have no **Pin** anymore, nor have those of the locally built toolchain image and of runs on the host.
+- **Pin** on a run whose image was already named with a digest copies a reference with one digest. Previously, it added a second one, which makes no valid reference.
+- When the `.env` file of the working directory cannot be read, an error line names the file and says that the run goes on without its variables. Previously, only the error log did.
+- When no container engine is found on Linux or macOS, the Container Dashboard and the notification at the start say so. Previously, the dashboard named Docker as installed but not running. Both also say that a tool that runs in a container fails until an engine answers, or that tools run on this machine when **Allow Native Fallback** is on.
+- The hint of the setting **Container Runtime Path** says that an empty field means `docker` from the `PATH`. Previously, it promised to find Podman as well.
+
+### Documentation
+
+- The README says that the image fixes the versions of the tools, instead of promising identical behavior on every machine.
+- The limitations guide and the troubleshooting guide say that a run does not use the login of `docker login`, and how to pull an image of a private registry before the run. Previously, they said that such a pull works.
+- The contributing guide names every `hdlc/*` image of the container tests that is published for `linux/amd64` alone.
+- The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
 
 ## [1.2.9] - 2026-12-22
 

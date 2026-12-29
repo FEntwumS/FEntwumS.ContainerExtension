@@ -72,6 +72,29 @@ public sealed class LeftoverContainerSweepTests
         Assert.Equal(autoRemove ? 0 : 1, daemon.AnonymousVolumes.Count);
     }
 
+    // After a change of the socket, runs at two engines can be alive when the host exits.
+    [Fact]
+    public async Task ReapAll_RemovesEachContainerAtItsOwnEngine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ports = new[] { DockerDaemonDouble.FreePort(), DockerDaemonDouble.FreePort() };
+        using var first = DockerDaemonDouble.Start(ports[0], "1.47");
+        using var second = DockerDaemonDouble.Start(ports[1], "1.47");
+        foreach (var (daemon, port) in new[] { (first, ports[0]), (second, ports[1]) })
+        {
+            daemon.RunsContainers = true;
+            using var configuration = new DockerClientConfiguration(new Uri($"http://127.0.0.1:{port}"));
+            var client = configuration.CreateClient();
+            var container = await client.Containers.CreateContainerAsync(new CreateContainerParameters { Image = "tool" }, ct);
+            ContainerReaper.Track(client, container.ID, autoRemove: true);
+        }
+
+        ContainerReaper.ReapAll();
+
+        Assert.Empty(first.Containers);
+        Assert.Empty(second.Containers);
+    }
+
     [Fact]
     public async Task ReapLeftoverContainers_LeavesAContainerWithoutTheExtensionsLabel()
     {

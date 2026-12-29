@@ -42,18 +42,39 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action? OnImageInspect { get; set; }
 
     /// <summary>
+    /// The images that are present, by the reference a request names, each with the platform it is for, such as
+    /// <c>linux/amd64</c>. The inspection of any other image follows <see cref="OnImageInspect"/>.
+    /// </summary>
+    public Dictionary<string, string> Images { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The digests of the image at registries, each behind its repository, which the inspection of
+    /// <see cref="OnImageInspect"/> reports; none for an image built here.
+    /// </summary>
+    public string[] RepoDigests { get; set; } = [];
+
+    /// <summary>
+    /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
+    /// registry refuses can also come back as 200 with the error in a line of the body. When null, a pull gets 404.
+    /// </summary>
+    public Func<string, (string Status, string Body)>? OnImagePull { get; set; }
+
+    /// <summary>
     /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404 unless
     /// <see cref="RunsContainers"/> is set.
     /// </summary>
     public Action<string>? OnContainerCreate { get; set; }
 
     /// <summary>
-    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with 0 before the
-    /// answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
-    /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404. Each has an anonymous volume,
-    /// as if its image declared one.
+    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with
+    /// <see cref="ExitCode"/> before the answer to its start arrives, as with a tool that ends sooner than a request
+    /// over a slow link takes. One created with AutoRemove is gone then, as at a daemon, and any later request for it
+    /// gets 404. Each has an anonymous volume, as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
+
+    /// <summary>The exit code of every container that the double runs.</summary>
+    public int ExitCode { get; set; }
 
     /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
     public string? SystemInfo { get; set; }
@@ -135,8 +156,13 @@ internal sealed class DockerDaemonDouble : IDisposable
                     await stream.FlushAsync(_stop.Token);
                     return;
                 }
-                var (status, body) = isImageInspect
-                    ? ("200 OK", "{\"Id\":\"sha256:0\"}")
+                var inspected = Images.Keys.FirstOrDefault(image => Uri.UnescapeDataString(path).EndsWith($"/images/{image}/json", StringComparison.Ordinal));
+                var (status, body) = inspected != null
+                    ? ("200 OK", ImageOf(Images[inspected]))
+                    : isImageInspect
+                    ? ("200 OK", $"{{\"Id\":\"sha256:0\",\"RepoDigests\":{System.Text.Json.JsonSerializer.Serialize(RepoDigests)}}}")
+                    : OnImagePull is { } onImagePull && path.Contains("/images/create", StringComparison.Ordinal)
+                    ? onImagePull(path)
                     : path.EndsWith("/version", StringComparison.Ordinal)
                     ? (_versionStatus, _apiVersion is null ? "{}" : $"{{\"ApiVersion\":\"{_apiVersion}\",\"Version\":\"27.0.0\"}}")
                     : path.EndsWith("/info", StringComparison.Ordinal) && SystemInfo is { } info
@@ -152,6 +178,12 @@ internal sealed class DockerDaemonDouble : IDisposable
                 // The client went away or the double stopped; there is nobody left to answer.
             }
         }
+    }
+
+    private static string ImageOf(string platform)
+    {
+        var parts = platform.Split('/');
+        return $"{{\"Id\":\"sha256:0\",\"Os\":\"{parts[0]}\",\"Architecture\":\"{parts[1]}\",\"Variant\":\"{parts.ElementAtOrDefault(2)}\"}}";
     }
 
     private static byte[] JsonAnswer(string status, string body) => Encoding.UTF8.GetBytes(
@@ -191,7 +223,7 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
-                return JsonAnswer("200 OK", "{\"StatusCode\":0}");
+                return JsonAnswer("200 OK", $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
                 return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
             case "DELETE":
