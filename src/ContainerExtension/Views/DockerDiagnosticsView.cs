@@ -2117,19 +2117,8 @@ public partial class DockerDiagnosticsView : UserControl
     {
         try
         {
-            IList<Docker.DotNet.Models.ContainerListResponse> localContainers;
-            IList<Docker.DotNet.Models.ImagesListResponse> localImages;
-            (int imageCount, long totalSizeBytes, long reclaimableBytes) localDiskUsage;
-
-            lock (_cachedDataLock)
-            {
-                localContainers = _cachedContainers;
-                localImages = _cachedImages;
-                localDiskUsage = _cachedDiskUsage;
-            }
-
-            PopulateContainers(localContainers);
-            PopulateImages(localImages, localDiskUsage);
+            RepaintContainers();
+            RepaintImages();
             _ = PopulateTelemetryAsync();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
