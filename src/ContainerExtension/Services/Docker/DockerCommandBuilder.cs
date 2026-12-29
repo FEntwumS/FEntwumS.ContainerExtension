@@ -1804,6 +1804,10 @@ internal static class DockerCommandBuilder
         {
             return path;
         }
+        if (InsideQuotes(path) is var inside && inside.Length < path.Length)
+        {
+            return InQuotesOf(path, MapPathToContainer(inside, mount, onOutside));
+        }
 
         var prefix = "";
         var part = path;
@@ -1839,14 +1843,35 @@ internal static class DockerCommandBuilder
                 part = path[2..];
             }
 
-            mapped = MapPathToContainerInternal(part, mount);
+            mapped = MapPathToContainerInternal(InsideQuotes(part), mount);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // A path that cannot be resolved, such as one in a loop of symbolic links, is not shown to stay inside.
             mapped = null;
         }
-        return prefix + (mapped ?? onOutside(part));
+        return prefix + InQuotesOf(part, mapped ?? onOutside(InsideQuotes(part)));
+    }
+
+    // What stands inside the quotes around a whole value, such as the string a macro gets with FILE="a.hex", or with
+    // FILE=\"a.hex\" where a backslash escapes. A list such as "a.v" "b.v" is no value in quotes and comes back as it is.
+    private static string InsideQuotes(string value)
+    {
+        var inside = value;
+        var (isDouble, isSingle) = (false, false);
+        while (inside is ['"', .., '"'] or ['\'', .., '\''] || (!BackslashSeparates && inside is ['\\', '"', .., '\\', '"']))
+        {
+            isSingle |= inside[0] == '\'';
+            isDouble |= inside[0] != '\'';
+            inside = inside[0] == '\\' ? inside[2..^2] : inside[1..^1];
+        }
+        return (isDouble && inside.Contains('"')) || (isSingle && inside.Contains('\'')) ? value : inside;
+    }
+
+    private static string InQuotesOf(string value, string mapped)
+    {
+        var length = (value.Length - InsideQuotes(value).Length) / 2;
+        return value[..length] + mapped + value[^length..];
     }
 
     private static string GetCanonicalPath(string path) => PathCanonicalizer.GetCanonicalPath(path);
@@ -2026,9 +2051,9 @@ internal static class DockerCommandBuilder
     private static bool HoldsSeparator(ReadOnlySpan<char> value) =>
         value.ContainsAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // A path from the root of the file system or, as a shell writes it, from the home folder.
+    // A path from the root of the file system or, as a shell writes it, from the home folder, in quotes as well.
     private static bool IsRootedOrBelowHome(string value) =>
-        Path.IsPathRooted(value) || (value is ['~', var next, ..] && HoldsSeparator([next]));
+        InsideQuotes(value) is var path && (Path.IsPathRooted(path) || (path is ['~', var next, ..] && HoldsSeparator([next])));
 
     internal static string HealEscapedPaths(string path)
     {
@@ -2062,34 +2087,15 @@ internal static class DockerCommandBuilder
     {
         if (string.IsNullOrWhiteSpace(script)) return script;
 
-        var trimmedScript = script;
-        var leadingQuotes = new List<char>();
-        var trailingQuotes = new List<char>();
-
-        while (stripOuterQuotes && trimmedScript.Length >= 2)
+        var quotes = 0;
+        while (stripOuterQuotes && script[quotes..^quotes] is ['"', .., '"'] or ['\'', .., '\''])
         {
-            if (trimmedScript.StartsWith('"') && trimmedScript.EndsWith('"'))
-            {
-                leadingQuotes.Add('"');
-                trailingQuotes.Add('"');
-                trimmedScript = trimmedScript[1..^1];
-            }
-            else if (trimmedScript.StartsWith('\'') && trimmedScript.EndsWith('\''))
-            {
-                leadingQuotes.Add('\'');
-                trailingQuotes.Add('\'');
-                trimmedScript = trimmedScript[1..^1];
-            }
-            else
-            {
-                break;
-            }
+            quotes++;
         }
-
-        if (string.IsNullOrWhiteSpace(trimmedScript)) return script;
+        if (string.IsNullOrWhiteSpace(script[quotes..^quotes])) return script;
 
         var sb = new StringBuilder();
-        var span = trimmedScript.AsSpan();
+        var span = script.AsSpan()[quotes..^quotes];
         int start = 0;
         bool inDoubleQuotes = false;
         bool inSingleQuotes = false;
@@ -2132,29 +2138,14 @@ internal static class DockerCommandBuilder
             sb.Append(MapSingleScriptSegment(part, mount, onOutside));
         }
 
-        var result = sb.ToString();
-        if (leadingQuotes.Count > 0)
-        {
-            var finalSb = new StringBuilder(result.Length + leadingQuotes.Count * 2);
-            for (int i = 0; i < leadingQuotes.Count; i++)
-            {
-                finalSb.Append(leadingQuotes[i]);
-            }
-            finalSb.Append(result);
-            for (int i = trailingQuotes.Count - 1; i >= 0; i--)
-            {
-                finalSb.Append(trailingQuotes[i]);
-            }
-            return finalSb.ToString();
-        }
-        return result;
+        return script[..quotes] + sb + script[^quotes..];
     }
 
     private static string MapSingleScriptSegment(string segment, ContainerMount mount, Func<string, string> onOutside)
     {
         if (string.IsNullOrWhiteSpace(segment)) return segment;
 
-        var trimmed = segment.Trim('"', '\'', ';', ',');
+        var trimmed = InsideQuotes(segment).Trim('"', '\'', ';', ',');
         if (ShouldMapArgument(trimmed))
         {
             var mapped = MapPathToContainer(trimmed, mount, onOutside);
@@ -2200,25 +2191,11 @@ internal static class DockerCommandBuilder
             }
         }
 
-        if (arg.StartsWith("-P", StringComparison.Ordinal) && arg.Length > 2)
+        if (arg is ['-', 'P' or 'o', .. var attached] && IsRootedOrBelowHome(attached))
         {
-            var s = arg[2..];
-            if (IsRootedOrBelowHome(s))
-            {
-                prefix = "-P";
-                pathPart = s;
-                return true;
-            }
-        }
-        if (arg.StartsWith("-o", StringComparison.Ordinal) && arg.Length > 2)
-        {
-            var s = arg[2..];
-            if (IsRootedOrBelowHome(s))
-            {
-                prefix = "-o";
-                pathPart = s;
-                return true;
-            }
+            prefix = arg[..2];
+            pathPart = attached;
+            return true;
         }
 
         return false;

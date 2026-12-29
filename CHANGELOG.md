@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The output that is still on its way when a tool has ended is read to its end. Previously, a run dropped what came later than 5 s after the end of the tool and still counted as successful. When the engine does not end the output, a warning now says that the last lines can be missing.
 - A rootless engine that answers its first question late is treated as rootless from the next run after its answer on. Previously, no run asked again for a minute, and until then a tool could not write into the project. A run still does not wait for an engine that does not answer this question.
 - A working directory that is a relative symbolic link behind another link is mounted where the system finds it. Previously, the link was read from the spelling of its path, so a run could mount a folder above the project, or fail with an error that the folder lies outside it.
+- A path in quotes, as in `-DFILE="<path>"` or on Linux and macOS `-DFILE=\"<path>\"`, is mapped into the container, and fails the run when it lies outside the project, as it does without quotes. Previously, the tool mostly got the path of the host, which names nothing in the container, and a path outside the project went unnoticed.
 
 ### Documentation
 
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tests
 
 - New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive.
+- New tests check that a path in quotes, plain or escaped, is mapped or refused as the same path without quotes.
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
 - New tests check what **Save Logs** writes and how many lines the log window asks for.

@@ -7,6 +7,7 @@ namespace ContainerExtension.UnitTests;
 /// <summary>
 /// A backslash separates folders on Windows alone. On Linux and macOS it belongs to the argument, as it does when the
 /// tool runs on the host: Yosys escapes a name with it, and a changed pattern can make a check pass that has to fail.
+/// The quotes around a path, plain or escaped with a backslash, are no part of the path.
 /// </summary>
 [Collection("TelemetryTests")]
 public sealed class BackslashArgumentTests : IDisposable
@@ -88,6 +89,36 @@ public sealed class BackslashArgumentTests : IDisposable
 
         Assert.Equal(["wave"], FoldersOfTheProject());
     }
+
+    [Theory]
+    [InlineData("-DFILE=\"{0}\"", "bob's files")]
+    [InlineData("-DFILE='\"{0}\"'", "my files")]
+    [InlineData("-DFILE=\\\"{0}\\\"", "bob's files")]
+    [InlineData("-DFILE=\"\\\"{0}\\\"\"", "bob's files")]
+    [InlineData("-DFILE=\"{0}\",COPY=\"{0}\"", "bob's files")]
+    [InlineData("read_verilog -DFILE=\"{0}\" top.v", "bob's files")]
+    [InlineData("read_verilog -DFILE=\\\"{0}\\\" top.v", "rtl")]
+    [InlineData("\"{0}\"", "my files")]
+    [InlineData("-P\"{0}\"", "bob's files")]
+    [InlineData("-o\"{0}\"", "bob's files")]
+    public void APathInQuotes_IsMappedInsideThem_AndRefusedOutsideTheProject(string argument, string folder)
+    {
+        if (OperatingSystem.IsWindows() && argument.Contains('\\'))
+        {
+            Assert.Skip(UnixOnly);
+        }
+        string With(string path) => argument.Replace("{0}", path, StringComparison.Ordinal);
+        var outside = Path.Combine(_parent, folder, "init.hex");
+
+        Assert.Equal(With($"/workspace/{folder}/init.hex"), Delivered("iverilog", With(Path.Combine(_project, folder, "init.hex"))));
+        var error = Assert.Throws<DockerExecutionException>(() => Delivered("iverilog", With(outside)));
+
+        Assert.Contains($": '{outside}'.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARelativePathInQuotes_DoesNotLeadOutOfTheProject() =>
+        Assert.Throws<DockerExecutionException>(() => Delivered("iverilog", "-DFILE=\"../init.hex\""));
 
     [Fact]
     public void OnLinuxAndMacOs_AFolderWithABackslashInItsNameIsFound()
