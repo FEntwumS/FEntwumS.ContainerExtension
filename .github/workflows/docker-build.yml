@@ -44,7 +44,7 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-    # The 3.5 GB toolchain image, its build cache, and Trivy's image export together can exceed the
+    # The 3.6 GB toolchain image, its build cache, and Trivy's image export together can exceed the
     # 14 GB of storage that GitHub documents for this runner. Reclaim space from preinstalled
     # toolchains this job does not use.
     - name: Free up runner disk space
