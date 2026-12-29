@@ -73,6 +73,29 @@ public sealed class ProjectRootMountTests : IDisposable
 
     private static string Quoted(params string[] paths) => "\"" + string.Join("\" \"", paths) + "\"";
 
+    // Both links stay inside the project: linked leads to build/netlist, where up leads two folders up, to the project
+    // itself. Read by its spelling, linked/up would lead from the project to the folder above it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARelativeLinkBehindALink_LeadsWhereTheSystemSaysItLeads(bool withProjectFile)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows does not let every user create a symbolic link.");
+        }
+        if (!withProjectFile)
+        {
+            File.Delete(Path.Combine(_root, "riscv.fpgaproj"));
+        }
+        Directory.CreateSymbolicLink(Path.Combine(_root, "linked"), Path.Combine("build", "netlist"));
+        Directory.CreateSymbolicLink(Path.Combine(_workingDir, "up"), Path.Combine("..", ".."));
+
+        var mount = DockerCommandBuilder.ResolveMount(Path.Combine(_root, "linked", "up"));
+
+        Assert.Equal([$"{_root}:/workspace"], DockerCommandBuilder.BuildBinds(mount, writable: true));
+    }
+
     [Fact]
     public void WorkingDirectoryBelowTheProjectRoot_MountsTheRootAndStartsInTheWorkingDirectory()
     {

@@ -339,7 +339,7 @@ internal static class DockerCommandBuilder
                                 // spelled differently from the working directory, and GetCanonicalPath resolves
                                 // intermediate symlinks realpath-style (appending any not-yet-created leaf verbatim),
                                 // so a checked-in symlinked ancestor (e.g. out -> /home/victim/.ssh) is exposed as an
-                                // out-of-bound target here; ResolvePhysicalPath would leave it unresolved and let
+                                // out-of-bound target here; Path.GetFullPath would leave it unresolved and let
                                 // Directory.CreateDirectory follow it at the OS level.
                                 var canonicalDir = GetCanonicalPath(absoluteDir);
                                 // One that exists is named as well: it can be another run's, which would take it back.
@@ -1330,40 +1330,6 @@ internal static class DockerCommandBuilder
         }
     }
 
-    private static string ResolvePhysicalPath(string path)
-    {
-        try
-        {
-            if (!Path.IsPathRooted(path))
-            {
-                path = Path.GetFullPath(path);
-            }
-            if (Directory.Exists(path))
-            {
-                var di = new DirectoryInfo(path);
-                var target = di.ResolveLinkTarget(returnFinalTarget: true);
-                if (target != null)
-                {
-                    return target.FullName;
-                }
-            }
-            else if (File.Exists(path))
-            {
-                var fi = new FileInfo(path);
-                var target = fi.ResolveLinkTarget(returnFinalTarget: true);
-                if (target != null)
-                {
-                    return target.FullName;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Fallback to original path if resolving target fails
-        }
-        return path;
-    }
-
     public static bool ShouldMapArgument(string arg)
     {
         if (string.IsNullOrWhiteSpace(arg))
@@ -1570,12 +1536,14 @@ internal static class DockerCommandBuilder
                 "against the plugin's process directory and produce an incorrect bind mount. The caller must provide an " +
                 "absolute project path.");
         }
-        var workingDirFull = ResolvePhysicalPath(Path.GetFullPath(workingDirectory));
-        if (!Path.IsPathRooted(workingDirFull))
-        {
-            throw new InvalidOperationException("Resolved mount path is not absolute.");
-        }
+        var workingDirFull = Path.GetFullPath(workingDirectory);
         var workingDirCanonical = GetCanonicalPath(workingDirFull);
+        if (IsLink(workingDirFull))
+        {
+            // Mounted by the place it leads to. That is the canonical path: a relative link behind another link leads on
+            // from the place it lies in, not from the spelling of the path to it.
+            workingDirFull = workingDirCanonical;
+        }
         EnsureInsideItsProject(workingDirectory, workingDirCanonical);
 
         var rootFull = workingDirFull;
@@ -1584,13 +1552,12 @@ internal static class DockerCommandBuilder
         var projectDir = projectFile == null ? null : Path.GetDirectoryName(projectFile);
         if (!string.IsNullOrEmpty(projectDir))
         {
-            var candidateFull = ResolvePhysicalPath(projectDir);
-            var candidateCanonical = GetCanonicalPath(candidateFull);
+            var candidateCanonical = GetCanonicalPath(projectDir);
             if (IsAtOrBelow(workingDirCanonical, candidateCanonical) && !IsTooWideToMount(candidateCanonical))
             {
                 // The project root is bound read-only (BuildBinds), so its .git needs no check here: a symbolic link
                 // inside a read-only bind resolves inside the container and leads to nothing of the host.
-                rootFull = candidateFull;
+                rootFull = projectDir;
                 rootCanonical = candidateCanonical;
             }
         }
@@ -1622,6 +1589,18 @@ internal static class DockerCommandBuilder
             }
         }
         return new ContainerMount(rootFull, rootCanonical, workingDirFull, workingDirCanonical, containerWorkingDir);
+    }
+
+    private static bool IsLink(string folder)
+    {
+        try
+        {
+            return new DirectoryInfo(folder).LinkTarget != null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
     }
 
     // The working directory follows the rule of a path argument: with every symbolic link resolved it lies inside the
