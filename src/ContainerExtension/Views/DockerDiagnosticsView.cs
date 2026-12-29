@@ -1354,6 +1354,8 @@ public partial class DockerDiagnosticsView : UserControl
                     btn.Content = pullStack;
                 });
 
+                var engine = _strategy.Client;
+                var imagesBefore = await ListImagesBeforePullAsync().ConfigureAwait(true);
                 if (await PullInTerminalAsync(activeImg).ConfigureAwait(false) is not { } pull)
                 {
                     return;
@@ -1361,7 +1363,7 @@ public partial class DockerDiagnosticsView : UserControl
 
                 if (pull.TimedOut || pull.ExitCode != 0)
                 {
-                    // A failed pull must not trigger a prune; surface the failure and keep existing layers intact.
+                    // A failed pull must not remove an image; surface the failure and keep existing layers intact.
                     var detail = pull.TimedOut ? "the operation timed out" : $"exit code {pull.ExitCode}";
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                     {
@@ -1376,8 +1378,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
 
-                // Prune dangling images to free disk space
-                _ = _strategy.PruneDanglingImagesAsync(CancellationToken.None);
+                _ = RemoveReplacedImageAsync(activeImg, imagesBefore, engine);
             }
             catch (Exception ex)
             {
@@ -1402,12 +1403,51 @@ public partial class DockerDiagnosticsView : UserControl
                 });
             }
         });
-            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and safely cleans up old dangling layers.");
+            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and removes the image it replaces, unless that one has another tag or a container.");
             AutomationProperties.SetName(btn, "Check for toolchain updates and pull");
 
             row.Children.Add(btn);
             _toolchainContent.Children.Add(row);
         });
+    }
+
+    // None when the daemon does not answer: the pull goes on, and no image is then known to have been replaced by it.
+    private async Task<IList<Docker.DotNet.Models.ImagesListResponse>> ListImagesBeforePullAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            return await _strategy.ListImagesAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ContainerTelemetry.TrackError("DockerDiagnosticsView", "UpdateAndPullImage_ListImages", ex);
+            return [];
+        }
+    }
+
+    // Without this, every update would leave the image it replaces on the disk. A connection that has replaced the one to
+    // the engine meanwhile can lead to another engine, whose images the list from before says nothing about.
+    private async Task RemoveReplacedImageAsync(string image, IList<Docker.DotNet.Models.ImagesListResponse> imagesBefore, Docker.DotNet.DockerClient engine)
+    {
+        try
+        {
+            // Until then, the list can still be the one from before the end of the pull.
+            await Task.Delay(Services.Docker.DockerImageManager.ListLifetime, CancellationToken.None).ConfigureAwait(false);
+            var images = await _strategy.ListImagesAsync(CancellationToken.None).ConfigureAwait(false);
+            var containers = await _strategy.ListContainersAsync(CancellationToken.None).ConfigureAwait(false);
+            if (ReferenceEquals(engine, _strategy.Client)
+                && Services.Docker.DockerImageManager.FindReplacedImage(image, imagesBefore, images, containers) is { } replaced)
+            {
+                await _strategy.RemoveImageAsync(replaced, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The update itself is done. The engine refuses to remove an image that a container has begun to use; it then
+            // stays like any other unused image.
+            ContainerTelemetry.TrackError("DockerDiagnosticsView", "RemoveReplacedImage", ex);
+        }
     }
 
     /// <summary>Populates the Connection Status section with daemon health and system info.</summary>

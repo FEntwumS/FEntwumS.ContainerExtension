@@ -66,6 +66,13 @@ public sealed class DockerImageManager : IDisposable
         return true;
     }
 
+    /// <summary>For how long <see cref="ListImagesAsync"/> gives the same list again.</summary>
+    internal static readonly TimeSpan ListLifetime = TimeSpan.FromSeconds(2);
+
+    /// <summary>The images of the last answer, or none, given instead of a list that the daemon refused.</summary>
+    internal sealed class LastKnownImageCollection(IList<ImagesListResponse> images)
+        : System.Collections.ObjectModel.ReadOnlyCollection<ImagesListResponse>(images);
+
     private IList<ImagesListResponse>? _cachedImages;
     private long _cacheExpiration;
     private readonly System.Threading.Lock _cacheLock = new();
@@ -106,7 +113,7 @@ public sealed class DockerImageManager : IDisposable
             lock (_cacheLock)
             {
                 _cachedImages = images;
-                _cacheExpiration = Environment.TickCount64 + 2_000;
+                _cacheExpiration = Environment.TickCount64 + (long)ListLifetime.TotalMilliseconds;
             }
             return images;
         }
@@ -119,12 +126,8 @@ public sealed class DockerImageManager : IDisposable
             ContainerTelemetry.TrackError("DockerImageManager", "ListImagesAsync failed", ex);
             lock (_cacheLock)
             {
-                if (_cachedImages != null)
-                {
-                    return _cachedImages;
-                }
+                return new LastKnownImageCollection(_cachedImages ?? []);
             }
-            return Array.Empty<ImagesListResponse>();
         }
         finally
         {
@@ -250,6 +253,55 @@ public sealed class DockerImageManager : IDisposable
             PruneSemaphore.Release();
         }
     }
+
+    /// <summary>
+    /// The ID of the image that a pull of <paramref name="reference"/> has replaced and that nothing needs any more: the
+    /// reference named it <paramref name="before"/> the pull and names another one <paramref name="after"/> it, and
+    /// neither a tag nor one of the <paramref name="containers"/> is left on it. Null in every other case, and when the
+    /// lists do not show it for certain, since a removed image cannot be brought back.
+    /// </summary>
+    internal static string? FindReplacedImage(
+        string reference, IList<ImagesListResponse> before, IList<ImagesListResponse> after, IList<ContainerListResponse> containers)
+    {
+        if (before is LastKnownImageCollection || after is LastKnownImageCollection)
+        {
+            return null;
+        }
+        var replaced = FindImage(reference, before);
+        var current = FindImage(reference, after);
+        if (replaced is null || current is null || string.Equals(replaced, current, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var isLeftOver = after.Any(image => string.Equals(image.ID, replaced, StringComparison.Ordinal) && IsUnusedImage(image));
+        var isInUse = containers.Any(container => string.Equals(container.ImageID, replaced, StringComparison.Ordinal));
+        return isLeftOver && !isInUse ? replaced : null;
+    }
+
+    // The ID of the image that carries the tag; null for none, for more than one, and for a digest, which is no tag.
+    private static string? FindImage(string reference, IList<ImagesListResponse> images)
+    {
+        var name = ShortName(reference);
+        var ids = images.Where(image => image.RepoTags?.Any(tag => string.Equals(ShortName(tag), name, StringComparison.Ordinal)) == true)
+            .Select(image => image.ID).Distinct(StringComparer.Ordinal).Take(2).ToList();
+        return ids.Count == 1 ? ids[0] : null;
+    }
+
+    // Docker lists hdlc/yosys:latest and Podman docker.io/hdlc/yosys:latest for what is pulled as hdlc/yosys.
+    private static string ShortName(string image)
+    {
+        var name = ImagePull.Reference(image);
+        foreach (var prefix in DockerHubPrefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                name = name[prefix.Length..];
+            }
+        }
+        return name;
+    }
+
+    private static readonly string[] DockerHubPrefixes = ["index.docker.io/", "docker.io/", "library/"];
 
     // An image is "unused"/reclaimable when it carries no real repository tag — an untagged or dangling
     // <none> image. The /images/json list endpoint leaves per-image container counts unpopulated (-1), so
