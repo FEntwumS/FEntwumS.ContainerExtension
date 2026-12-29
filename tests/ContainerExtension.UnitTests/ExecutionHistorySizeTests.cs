@@ -1,3 +1,4 @@
+using ContainerExtension.Services.Docker;
 using ContainerExtension.Views;
 using Xunit;
 
@@ -68,6 +69,31 @@ public sealed class ExecutionHistorySizeTests : IDisposable
         var (_, totalRuns, successRate, avgDuration) = ContainerTelemetry.GetRecentEntriesWithStats(50);
 
         Assert.Equal(expected, DockerDiagnosticsView.RunFigures(totalRuns, successRate, avgDuration, ContainerTelemetry.LeavesOutSuccessfulRuns));
+    }
+
+    // For an image built here, 1.2.9 wrote the ID that the image has on this machine, which no registry knows.
+    [Fact]
+    public void AnEntryOf129_HasNoReferenceToPin()
+    {
+        const string id = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Directory.CreateDirectory(_telemetryDir);
+        File.WriteAllText(ContainerTelemetry.TelemetryFilePath,
+            $"{{\"ts\":\"2026-12-22T09:45:12.345Z\",\"image\":\"me/ghdl:mine\",\"digest\":\"{id}\",\"tool\":\"ghdl\",\"duration_s\":4.2,\"exit\":0,\"docker_run\":null}}\n");
+
+        var old = Assert.Single(ContainerTelemetry.GetRecentEntriesWithStats(50).entries);
+
+        Assert.Equal("me/ghdl:mine", old.Image);
+        Assert.Null(ImagePull.PinnedReference(old.Image, old.ImageDigest));
+    }
+
+    [Fact]
+    public void ARecordedDigest_IsReadBackForThePin()
+    {
+        ContainerTelemetry.LogExecution("hdlc/ghdl:yosys", "ghdl", durationSeconds: 2, exitCode: 0, imageDigest: "sha256:abc");
+
+        var entry = Assert.Single(ContainerTelemetry.GetRecentEntriesWithStats(50).entries);
+
+        Assert.Equal("hdlc/ghdl:yosys@sha256:abc", ImagePull.PinnedReference(entry.Image, entry.ImageDigest));
     }
 
     // After a successful run the history is empty at the first two levels, the default among them.
