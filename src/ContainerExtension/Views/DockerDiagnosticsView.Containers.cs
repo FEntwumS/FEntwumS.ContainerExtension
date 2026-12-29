@@ -141,6 +141,7 @@ public partial class DockerDiagnosticsView
                         Height = 450,
                         Content = detailsGrid
                     };
+                    logWindow.Styles.Add(ReadableHint());
 
                     void UpdateLogUI()
                     {

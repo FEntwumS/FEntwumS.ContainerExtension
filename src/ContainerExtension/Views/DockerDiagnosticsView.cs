@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using CommunityToolkit.Mvvm.Input;
 using OneWare.Essentials.Services;
 using OneWare.Essentials.Models;
@@ -48,6 +49,13 @@ public partial class DockerDiagnosticsView : UserControl
     // and would echo them literally, turning "docker ..." into "^E^Udocker ..." (command not found), so the
     // reset is suppressed on Windows.
     private static readonly string TerminalLineReset = OperatingSystem.IsWindows() ? string.Empty : "\u0005\u0015";
+
+    // Shows the hint of an empty text box in a color of the palette. The host's theme draws it in half the opacity of the
+    // text, too pale to read; only a style with a condition, such as ":empty", goes before a value of its template.
+    private static Style ReadableHint() => new(x => x.OfType<TextBox>().Class(":empty").Template().OfType<TextBlock>())
+    {
+        Setters = { new Setter(OpacityProperty, 1.0), new Setter(TextBlock.ForegroundProperty, MutedColor) },
+    };
 
     // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there. Building
     // the command can wait for the engine; the terminal is then started on the thread of the caller, the UI thread.
@@ -168,6 +176,7 @@ public partial class DockerDiagnosticsView : UserControl
         Background = SubCardBg;
         _themeChangedHandler = (_, _) => InitializeBrushes();
         ActualThemeVariantChanged += _themeChangedHandler;
+        Styles.Add(ReadableHint());
 
         _pluginVersion = CachedPluginVersion;
 
