@@ -91,16 +91,18 @@ public sealed class BackslashArgumentTests : IDisposable
     }
 
     [Theory]
+    [InlineData("-DFILE=\"{0}\"", "rtl")]
     [InlineData("-DFILE=\"{0}\"", "bob's files")]
-    [InlineData("-DFILE='\"{0}\"'", "my files")]
+    [InlineData("-DFILE='\"{0}\"'", "rtl")]
     [InlineData("-DFILE=\\\"{0}\\\"", "bob's files")]
     [InlineData("-DFILE=\"\\\"{0}\\\"\"", "bob's files")]
     [InlineData("-DFILE=\"{0}\",COPY=\"{0}\"", "bob's files")]
     [InlineData("read_verilog -DFILE=\"{0}\" top.v", "bob's files")]
     [InlineData("read_verilog -DFILE=\\\"{0}\\\" top.v", "rtl")]
+    [InlineData("\"{0}\"", "rtl")]
     [InlineData("\"{0}\"", "my files")]
-    [InlineData("-P\"{0}\"", "bob's files")]
-    [InlineData("-o\"{0}\"", "bob's files")]
+    [InlineData("-P\"{0}\"", "rtl")]
+    [InlineData("-o\"{0}\"", "rtl")]
     public void APathInQuotes_IsMappedInsideThem_AndRefusedOutsideTheProject(string argument, string folder)
     {
         if (OperatingSystem.IsWindows() && argument.Contains('\\'))
