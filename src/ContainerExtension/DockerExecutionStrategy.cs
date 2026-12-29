@@ -265,13 +265,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     // A command of the container runtime for the terminal, at the configured path and for the engine that the next run
     // uses, also right after a change of the socket. Left to itself, the runtime follows its context or DOCKER_HOST,
-    // which can name another engine.
+    // which can name another engine; so it does where it takes no option for the address.
     internal async Task<string> RuntimeCommandAsync(CommandShell shell, string[] arguments, CancellationToken ct)
     {
         await EnsureConnectedAsync(ct).ConfigureAwait(false);
-        return DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, _daemonUri is { } daemon
-            ? ["--host", Services.Docker.DockerConnectionFactory.HostOption(daemon), .. arguments]
-            : arguments);
+        var runtime = GetRuntimePath();
+        string[] engine = _daemonUri is { } daemon ? Services.Docker.DockerConnectionFactory.EngineOption(runtime, daemon) : [];
+        return DockerRunCommandFormatter.RuntimeCommand(runtime, shell, [.. engine, .. arguments]);
     }
 
     // The pull behind a button of the dashboard, for the platform a run asks for. It goes through the runtime and not
@@ -670,7 +670,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return false;
     }
 
-    private static string ScrubUserPaths(string? input)
+    // What a line for the host shows of a message: a login in an address, the home folder and the account name masked.
+    internal static string ScrubUserPaths(string? input)
     {
         if (string.IsNullOrEmpty(input))
         {
@@ -838,13 +839,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return images;
     }
 
-    public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ImageManager.PruneDanglingImagesAsync(ct).ConfigureAwait(false);
-    }
-
     public static (int imageCount, long totalSizeBytes, long reclaimableBytes) ComputeDiskUsage(IList<ImagesListResponse> images)
       => DockerImageManager.ComputeDiskUsage(images);
 
@@ -998,7 +992,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         else if (outcome.ExitCode is { } exitCode && exitCode != 0)
         {
-            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode));
+            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode, outcome.OutOfMemoryAt));
         }
         return (success && !verdict.Rejected && !status.Terminated, output);
     }
@@ -1112,6 +1106,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         long exitCode = -1;
         bool nativeFallbackUsed = false;
         bool wasCancelled = false;
+        // Whether the image is being pulled, so that a timeout can say so.
+        bool pulling = false;
         ContainerRunner.ResourceProfile? resourceProfile = null;
 
         var timeoutMinutes = _settingsService.SafeGetSetting<double>(ContainerExtensionModule.TimeoutSetting, 0);
@@ -1279,7 +1275,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
             // Only the engine knows whether it is rootless, which decides the user of the run, and how many processors it
             // has. The run is built from the last answer; until there is one, the engine counts as rootful.
-            await ConnectionProvider.GetSystemInfoAsync(ct).ConfigureAwait(false);
+            await ConnectionProvider.RefreshSystemInfoForRunAsync(ct).ConfigureAwait(false);
 
             if (!OperatingSystem.IsWindows())
             {
@@ -1301,7 +1297,22 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Ensuring image '{image}' is available...", RankInfo);
             // One runner for the whole run, even if a connection built anew meanwhile replaces the current one.
             var runner = _runner!;
-            imageDigest = await runner.EnsureImageAsync(image, command, ct).ConfigureAwait(false);
+            // The first pull of an image can take many minutes, so a foreground run announces it at every log level.
+            var announced = false;
+            imageDigest = await runner.EnsureImageAsync(image, command, ct, imageIsHere =>
+            {
+                pulling = true;
+                announced = outcome != null && !imageIsHere;
+                if (announced)
+                {
+                    HostFeedback.WriteNotice(RunReport.PullStarts(command, image), Brushes.CornflowerBlue);
+                }
+            }).ConfigureAwait(false);
+            pulling = false;
+            if (announced)
+            {
+                HostFeedback.WriteNotice(RunReport.PullEnded(command, image), Brushes.CornflowerBlue);
+            }
             _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest}", RankInfo);
 
             // A pull can take long, and a writing run in the same project can replace a folder or a .git with a
@@ -1347,17 +1358,17 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             }
 
             _console.SdkLog(command, $"[Docker SDK] Container finished. Exit code: {exitCode}", RankInfo);
-            outcome?.RecordExit(exitCode);
+            outcome?.RecordExit(exitCode, resourceProfile is { OomReported: true } ? createParams.HostConfig?.Memory ?? 0 : null);
             return (exitCode == 0, result.output);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             wasCancelled = true;
             outcome?.RecordCancellation();
             // Timed out only when the timeout fired and the caller did not cancel, as for a cancelled container above.
             var timedOut = timeoutMinutes > 0 && timeoutCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested;
             errorMessage = timedOut
-              ? $"Execution timed out after {timeoutMinutes:N0} minute(s)."
+              ? $"Execution timed out after {timeoutMinutes:N0} minute(s){(pulling ? $", during the pull of '{image}', which counts towards the Execution Timeout" : "")}."
               : "Operation cancelled.";
             // ExecuteAsync reports a cancellation to the host; only a timeout needs a line saying why the run stopped.
             if (timedOut)
@@ -1366,8 +1377,12 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 _console.SdkLog(command, $"[Docker SDK] {errorMessage}", RankInfo);
             return (false, "Cancelled");
         }
-        catch (Exception ex)
+        catch (Exception failure)
         {
+            // The client cancels a request that stays without an answer for too long, which is no cancellation of the run.
+            var ex = failure is OperationCanceledException
+                ? new DockerExecutionException("The container engine did not answer in time. Restart the engine if this happens again.", failure)
+                : failure;
             errorMessage = ScrubUserPaths(ex.Message);
             var namedPipe = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
             var err = ScrubUserPaths($"[Docker SDK Error] {ex.GetType().Name}: {ex.Message}") + FailureHints(ex, image, namedPipe);

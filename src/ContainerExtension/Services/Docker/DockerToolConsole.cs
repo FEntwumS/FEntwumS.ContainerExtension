@@ -51,9 +51,10 @@ internal sealed class DockerToolConsole
         }
     }
 
-    // Tells the user at every log level that a run goes on, but not as asked for: the host shows the error channel.
+    // Tells the user at every log level that a run goes on, but not as asked for: the host shows the error channel. The
+    // message can hold the words of the engine, so it is masked as the error line of a run is.
     internal static void Warn(ToolCommand command, string message) =>
-        SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Warning] {message}"));
+        SafeInvoke(() => command.ErrorHandler?.Invoke($"[Docker SDK Warning] {DockerExecutionStrategy.ScrubUserPaths(message)}"));
 
     internal static void SafeInvoke(Action action)
     {

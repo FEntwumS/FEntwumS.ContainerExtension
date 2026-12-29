@@ -460,25 +460,41 @@ internal static partial class DaemonEndpointValidator
 
     /// <summary>
     /// The sockets the probe tries, in order, each with the runtime it belongs to. On Linux, Docker Desktop and
-    /// Docker in rootless mode each serve a socket of the user, and neither creates /var/run/docker.sock.
+    /// Docker in rootless mode each serve a socket of the user, and neither creates /var/run/docker.sock. The sockets
+    /// marked as late come last in every search: Rancher Desktop's, which has no other one without administrative
+    /// access, and that of a Podman machine on macOS, which links it to the place above only with podman-mac-helper.
     /// </summary>
-    internal static IReadOnlyList<(string path, string name)> UnixSocketCandidates(string home, string uid, bool linux)
+    internal static IReadOnlyList<(string path, string name, bool late)> UnixSocketCandidates(string home, string uid, bool linux)
     {
-        var candidates = new List<(string path, string name)>
+        var candidates = new List<(string path, string name, bool late)>
         {
-            ("/var/run/docker.sock", "docker"),
-            (Path.Combine(home, ".docker/run/docker.sock"), "docker (user)"),
+            ("/var/run/docker.sock", "docker", false),
+            (Path.Combine(home, ".docker/run/docker.sock"), "docker (user)", false),
         };
         if (linux)
         {
-            candidates.Add((Path.Combine(home, ".docker/desktop/docker.sock"), "docker (desktop)"));
-            candidates.Add(($"/run/user/{uid}/docker.sock", "docker (rootless)"));
+            candidates.Add((Path.Combine(home, ".docker/desktop/docker.sock"), "docker (desktop)", false));
+            candidates.Add(($"/run/user/{uid}/docker.sock", "docker (rootless)", false));
         }
-        candidates.Add(($"/run/user/{uid}/podman/podman.sock", "podman"));
-        candidates.Add((Path.Combine(home, ".colima/default/docker.sock"), "colima"));
-        candidates.Add((Path.Combine(home, ".local/share/containers/podman/machine/podman.sock"), "podman (machine)"));
-        candidates.Add((Path.Combine(home, ".orbstack/run/docker.sock"), "orbstack"));
+        candidates.Add(($"/run/user/{uid}/podman/podman.sock", "podman", false));
+        candidates.Add((Path.Combine(home, ".colima/default/docker.sock"), "colima", false));
+        candidates.Add((Path.Combine(home, ".local/share/containers/podman/machine/podman.sock"), "podman (machine)", false));
+        candidates.Add((Path.Combine(home, ".orbstack/run/docker.sock"), "orbstack", false));
+        candidates.Add((Path.Combine(home, ".rd/docker.sock"), "rancher desktop", true));
+        if (!linux)
+        {
+            candidates.Add((Path.Combine(Path.GetTempPath(), "podman/podman-machine-default-api.sock"), "podman (machine)", true));
+        }
         return candidates;
+    }
+
+    /// <summary>Searches the sockets of this machine, as <see cref="ProbeUnixSocketsAsync"/> says.</summary>
+    internal static async Task<(Uri uri, string runtime)> ProbeUnixSocketAsync(CancellationToken ct = default)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
+        var uid = _cachedUid ?? "1000";
+        return await ProbeUnixSocketsAsync(UnixSocketCandidates(home, uid, OperatingSystem.IsLinux()), home, uid, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -486,15 +502,10 @@ internal static partial class DaemonEndpointValidator
     /// left a trace on this machine. Without any, the name is empty and the socket Docker's default one, where an engine
     /// installed later would answer.
     /// </summary>
-    internal static async Task<(Uri uri, string runtime)> ProbeUnixSocketAsync(IReadOnlyList<(string path, string name)>? candidates = null, CancellationToken ct = default)
+    internal static async Task<(Uri uri, string runtime)> ProbeUnixSocketsAsync(
+        IReadOnlyList<(string path, string name, bool late)> candidates, string home, string uid, CancellationToken ct)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        await EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
-        var uid = _cachedUid ?? "1000";
-
-        candidates ??= UnixSocketCandidates(home, uid, OperatingSystem.IsLinux());
-
-        foreach (var (path, name) in candidates)
+        foreach (var (path, name, _) in candidates)
         {
             ct.ThrowIfCancellationRequested();
             if (File.Exists(path))
@@ -519,10 +530,11 @@ internal static partial class DaemonEndpointValidator
         }
 
         // If no candidate is active/live, see if any candidate file exists on disk
-        // Checked in reverse order to prefer specific runtimes (orbstack, colima, podman) over generic defaults.
-        for (int i = candidates.Count - 1; i >= 0; i--)
+        // Checked in reverse order to prefer specific runtimes (orbstack, colima, podman) over generic defaults, and
+        // the late candidates after all others.
+        var leftovers = candidates.Reverse().OrderBy(candidate => candidate.late).ToList();
+        foreach (var (path, name, _) in leftovers)
         {
-            var (path, name) = candidates[i];
             if (File.Exists(path))
             {
                 // Re-apply the live-probe ownership gate here too: a socket the probe loop skipped as
@@ -540,9 +552,8 @@ internal static partial class DaemonEndpointValidator
         }
 
         // If files are deleted when offline, check if the parent directories exist (specific to user home)
-        for (int i = candidates.Count - 1; i >= 0; i--)
+        foreach (var (path, name, _) in leftovers)
         {
-            var (path, name) = candidates[i];
             if (!string.IsNullOrEmpty(home) && path.Contains(home, StringComparison.Ordinal))
             {
                 var dir = Path.GetDirectoryName(path);
@@ -557,8 +568,8 @@ internal static partial class DaemonEndpointValidator
     }
 
     // The probe candidates carry a static label, but /var/run/docker.sock is commonly a symlink into a
-    // specific runtime's directory (OrbStack, Colima, Podman). Resolve the link chain so DetectedRuntime —
-    // and thus the dashboard's "Open Desktop" button, title, and offline guidance — names the real runtime
+    // specific runtime's directory (OrbStack, Colima, Rancher Desktop, Podman). Resolve the link chain so DetectedRuntime
+    // — and thus the dashboard's "Open Desktop" button, title, and offline guidance — names the real runtime
     // instead of the generic "docker" the path was merely reached through.
     private static string RefineRuntimeLabel(string socketPath, string defaultName)
     {
@@ -576,6 +587,7 @@ internal static partial class DaemonEndpointValidator
             var r = resolved.Replace('\\', '/');
             if (r.Contains("/.orbstack/", StringComparison.OrdinalIgnoreCase)) return "orbstack";
             if (r.Contains("/.colima/", StringComparison.OrdinalIgnoreCase)) return "colima";
+            if (r.Contains("/.rd/", StringComparison.OrdinalIgnoreCase)) return "rancher desktop";
             if (r.Contains("podman", StringComparison.OrdinalIgnoreCase)) return "podman";
         }
         catch

@@ -140,7 +140,8 @@ internal sealed class NoRunStatus : IHostRunStatus
 
 /// <summary>
 /// The lines OneWare's native strategy writes around every foreground run, whatever handlers the caller
-/// set: the command line before the run, and a cancellation or a non-zero exit code after it.
+/// set: the command line before the run, and a cancellation or a non-zero exit code after it. The two about a pull are
+/// the extension's own, as is the cause after the exit code of a run that was short of memory.
 /// </summary>
 internal static class RunReport
 {
@@ -150,9 +151,26 @@ internal static class RunReport
         return $"{Prefix(command)} {arguments}";
     }
 
+    internal static string PullStarts(ToolCommand command, string image) => $"{Prefix(command)} waits for the pull of '{image}', which is not on this machine yet";
+
+    internal static string PullEnded(ToolCommand command, string image) => $"{Prefix(command)} starts, the pull of '{image}' has ended";
+
     internal static string Cancelled(ToolCommand command) => $"{Prefix(command)} cancelled!";
 
-    internal static string ExitedWith(ToolCommand command, long exitCode) => $"{Prefix(command)} exited with code {exitCode}";
+    /// <summary>
+    /// The line after a run with a non-zero exit code. With <paramref name="outOfMemoryAt"/>, the memory limit of the run
+    /// in bytes or 0 without one, it goes on to say that a process of the run was killed for lack of memory.
+    /// </summary>
+    internal static string ExitedWith(ToolCommand command, long exitCode, long? outOfMemoryAt = null)
+    {
+        var line = $"{Prefix(command)} exited with code {exitCode}";
+        return outOfMemoryAt switch
+        {
+            null => line,
+            > 0 => $"{line}. A process of the run was killed for lack of memory; the Memory Limit in force is {outOfMemoryAt / (1024 * 1024)} MB",
+            _ => $"{line}. A process of the run was killed for lack of memory; no Memory Limit is set, so the container engine's own memory ran out"
+        };
+    }
 
     internal static string StatusWithElapsed(string status, TimeSpan elapsed) =>
         $"{status} {(int)elapsed.TotalMinutes:D2}:{elapsed.Seconds:D2}";
@@ -170,7 +188,17 @@ internal sealed class RunOutcome
     /// <summary>Whether the run was cancelled or timed out.</summary>
     internal bool Cancelled { get; private set; }
 
-    internal void RecordExit(long exitCode) => ExitCode = exitCode;
+    /// <summary>
+    /// The memory limit of the run in bytes, 0 without one, when the engine reported that a process of the run was
+    /// killed for lack of memory; null otherwise.
+    /// </summary>
+    internal long? OutOfMemoryAt { get; private set; }
+
+    internal void RecordExit(long exitCode, long? outOfMemoryAt = null)
+    {
+        ExitCode = exitCode;
+        OutOfMemoryAt = outOfMemoryAt;
+    }
 
     internal void RecordCancellation() => Cancelled = true;
 }

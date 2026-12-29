@@ -1,26 +1,19 @@
-using System.Collections.Frozen;
+using ContainerExtension.Validations;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 
 namespace ContainerExtension.Services.Docker;
 
 /// <summary>
-/// Lists the images of the engine for the dashboard, and updates, removes and prunes them.
+/// Lists the images of the engine for the dashboard, and updates and removes them.
 /// </summary>
 public sealed class DockerImageManager : IDisposable
 {
     private static readonly System.Diagnostics.ActivitySource ImageActivitySource = new("OneWare.ContainerExtension.Image");
-    private static readonly SemaphoreSlim PruneSemaphore = new(1, 1);
-    private static readonly FrozenDictionary<string, IDictionary<string, bool>> DanglingFilters =
-        new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
-        {
-            { "dangling", new Dictionary<string, bool>(StringComparer.Ordinal) { { "true", true } }.ToFrozenDictionary(StringComparer.Ordinal) }
-        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly DockerClient _client;
     private readonly SemaphoreSlim _listImagesSemaphore = new(1, 1);
 
-    // The prune semaphore is static (process-lifetime); only the per-instance gate is owned here.
     public void Dispose() => _listImagesSemaphore.Dispose();
 
     public DockerImageManager(DockerClient client)
@@ -66,6 +59,13 @@ public sealed class DockerImageManager : IDisposable
         return true;
     }
 
+    /// <summary>For how long <see cref="ListImagesAsync"/> gives the same list again.</summary>
+    internal static readonly TimeSpan ListLifetime = TimeSpan.FromSeconds(2);
+
+    /// <summary>The images of the last answer, or none, given instead of a list that the daemon refused.</summary>
+    internal sealed class LastKnownImageCollection(IList<ImagesListResponse> images)
+        : System.Collections.ObjectModel.ReadOnlyCollection<ImagesListResponse>(images);
+
     private IList<ImagesListResponse>? _cachedImages;
     private long _cacheExpiration;
     private readonly System.Threading.Lock _cacheLock = new();
@@ -106,7 +106,7 @@ public sealed class DockerImageManager : IDisposable
             lock (_cacheLock)
             {
                 _cachedImages = images;
-                _cacheExpiration = Environment.TickCount64 + 2_000;
+                _cacheExpiration = Environment.TickCount64 + (long)ListLifetime.TotalMilliseconds;
             }
             return images;
         }
@@ -119,12 +119,8 @@ public sealed class DockerImageManager : IDisposable
             ContainerTelemetry.TrackError("DockerImageManager", "ListImagesAsync failed", ex);
             lock (_cacheLock)
             {
-                if (_cachedImages != null)
-                {
-                    return _cachedImages;
-                }
+                return new LastKnownImageCollection(_cachedImages ?? []);
             }
-            return Array.Empty<ImagesListResponse>();
         }
         finally
         {
@@ -224,32 +220,58 @@ public sealed class DockerImageManager : IDisposable
         return (images.Count - failed.Count, failed);
     }
 
-    public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)
+    /// <summary>
+    /// The ID of the image that a pull of <paramref name="reference"/> has replaced and that nothing needs any more: the
+    /// reference named it <paramref name="before"/> the pull and names another one <paramref name="after"/> it, neither a
+    /// tag nor one of the <paramref name="containers"/> is left on it, and it has a digest of the registry, which one that
+    /// was built or loaded here lacks in the classic image store of Docker. Null in every other case, and when the lists do
+    /// not show it for certain, since a removed image that no registry has cannot be brought back.
+    /// </summary>
+    internal static string? FindReplacedImage(
+        string reference, IList<ImagesListResponse> before, IList<ImagesListResponse> after, IList<ContainerListResponse> containers)
     {
-        await PruneSemaphore.WaitAsync(ct).ConfigureAwait(false);
-        try
+        if (before is LastKnownImageCollection || after is LastKnownImageCollection)
         {
-            ct.ThrowIfCancellationRequested();
-            var response = await _client.Images.PruneImagesAsync(
-              new ImagesPruneParameters { Filters = DanglingFilters }, ct).ConfigureAwait(false);
-
-            InvalidateCache();
-            return response.ImagesDeleted?.Count ?? 0;
+            return null;
         }
-        catch (OperationCanceledException)
+        var replaced = FindImage(reference, before);
+        var current = FindImage(reference, after);
+        if (replaced is null || current is null || string.Equals(replaced, current, StringComparison.Ordinal))
         {
-            throw;
+            return null;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            ContainerTelemetry.TrackError("DockerImageManager", "Dangling image prune failed", ex);
-            return 0;
-        }
-        finally
-        {
-            PruneSemaphore.Release();
-        }
+        var repository = DockerImageFormatValidation.RepositoryOf(reference);
+        var isFromRegistry = before.Where(image => string.Equals(image.ID, replaced, StringComparison.Ordinal))
+            .SelectMany(image => image.RepoDigests ?? []).Any(digest => DockerImageFormatValidation.RepositoryOf(digest) == repository);
+        var isLeftOver = after.Any(image => string.Equals(image.ID, replaced, StringComparison.Ordinal) && IsUnusedImage(image));
+        var isInUse = containers.Any(container => string.Equals(container.ImageID, replaced, StringComparison.Ordinal));
+        return isFromRegistry && isLeftOver && !isInUse ? replaced : null;
     }
+
+    // The ID of the image that carries the tag; null for none, for more than one, and for a digest, which is no tag.
+    private static string? FindImage(string reference, IList<ImagesListResponse> images)
+    {
+        var name = ShortName(reference);
+        var ids = images.Where(image => image.RepoTags?.Any(tag => string.Equals(ShortName(tag), name, StringComparison.Ordinal)) == true)
+            .Select(image => image.ID).Distinct(StringComparer.Ordinal).Take(2).ToList();
+        return ids.Count == 1 ? ids[0] : null;
+    }
+
+    // Docker lists hdlc/yosys:latest and Podman docker.io/hdlc/yosys:latest for what is pulled as hdlc/yosys.
+    private static string ShortName(string image)
+    {
+        var name = ImagePull.Reference(image);
+        foreach (var prefix in DockerHubPrefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                name = name[prefix.Length..];
+            }
+        }
+        return name;
+    }
+
+    private static readonly string[] DockerHubPrefixes = ["index.docker.io/", "docker.io/", "library/"];
 
     // An image is "unused"/reclaimable when it carries no real repository tag — an untagged or dangling
     // <none> image. The /images/json list endpoint leaves per-image container counts unpopulated (-1), so

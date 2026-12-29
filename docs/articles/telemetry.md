@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine, `local:` and its ID, which this engine alone knows |
+| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine in Docker's classic image store, `local:` and its ID, which this engine alone knows |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
@@ -73,7 +73,15 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
    # Or check Colima
    ls -la ~/.colima/default/docker.sock
+
+   # Or check Rancher Desktop without administrative access
+   ls -la ~/.rd/docker.sock
+
+   # Or check a Podman machine on macOS without podman-mac-helper
+   ls -la "$TMPDIR/podman/podman-machine-default-api.sock"
    ```
+
+   The last two are found by the extension as well, which has not been tried with a real Rancher Desktop or Podman machine.
 
 3. If using a custom socket, set it in the **Custom Daemon Socket** setting (e.g., `unix:///path/to/docker.sock`)
 
@@ -104,11 +112,11 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 ### Container Runs Out of Memory
 
-**Symptoms**: Container killed with exit code 137 (OOM killer).
+**Symptoms**: Container killed with exit code 137 (OOM killer). When the engine reports the cause, the line with the exit code says that a process of the run was killed for lack of memory and names the **Memory Limit** in force.
 
 **Solutions**:
 
-1. Increase **Memory Limit** in settings
+1. Increase **Memory Limit** in settings, if one is set
 2. Check Docker Desktop's resource allocation
 3. Close other memory-intensive applications
 

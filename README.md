@@ -123,8 +123,9 @@ flowchart TD
 | Runtime | Endpoint | Notes |
 | --- | --- | --- |
 | Docker | `/var/run/docker.sock`, `~/.docker/run/docker.sock`; on Linux also `~/.docker/desktop/docker.sock` (Docker Desktop) and `/run/user/{uid}/docker.sock` (rootless) | Probed first |
-| Podman | `/run/user/{uid}/podman/podman.sock`, podman-machine | Rootless |
+| Podman | `/run/user/{uid}/podman/podman.sock`, podman-machine; on macOS also `$TMPDIR/podman/podman-machine-default-api.sock`, where the default machine listens without `podman-mac-helper` | Rootless. The socket under `$TMPDIR` is probed last and has not been tried with a real Podman machine |
 | OrbStack / Colima | per-runtime sockets | Probed via a priority list |
+| Rancher Desktop | `~/.rd/docker.sock`, its socket without administrative access | Probed after the others above; not tried with a real Rancher Desktop |
 | Custom | `Custom Daemon Socket` setting | Overrides probing |
 
 On Windows the daemon is reached over the named pipe; the connection path is validated before use.

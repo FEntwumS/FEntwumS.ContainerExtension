@@ -40,17 +40,45 @@ public sealed class TerminalCommandTests
         Assert.Equal($"docker --host tcp://127.0.0.1:{otherPort} system prune -f", await CommandOf(strategy, "system", "prune", "-f"));
     }
 
-    // The forms of an address that the docker command documents for --host.
+    // The forms of an address that the docker command documents for --host; an SSH address is left to the command.
     [Theory]
-    [InlineData("unix:///var/run/docker.sock", "unix:///var/run/docker.sock")]
-    [InlineData("unix:///Users/a b/run/docker.sock", "unix:///Users/a b/run/docker.sock")]
-    [InlineData("npipe://./pipe/docker_engine", "npipe:////./pipe/docker_engine")]
-    [InlineData("tcp://192.168.1.5:2375", "tcp://192.168.1.5:2375")]
-    [InlineData("http://localhost:2375", "tcp://localhost:2375")]
-    [InlineData("http://[::1]:2375", "tcp://[::1]:2375")]
-    public void HostOption_WritesTheAddressAsTheCommandTakesIt(string daemon, string expected)
+    [InlineData("unix:///var/run/docker.sock", "--host unix:///var/run/docker.sock")]
+    [InlineData("unix:///Users/a b/run/docker.sock", "--host unix:///Users/a b/run/docker.sock")]
+    [InlineData("npipe://./pipe/docker_engine", "--host npipe:////./pipe/docker_engine")]
+    [InlineData("tcp://192.168.1.5:2375", "--host tcp://192.168.1.5:2375")]
+    [InlineData("http://localhost:2375", "--host tcp://localhost:2375")]
+    [InlineData("http://[::1]:2375", "--host tcp://[::1]:2375")]
+    [InlineData("https://build:2376", "--host tcp://build:2376")]
+    [InlineData("ssh://user@build", "")]
+    [InlineData("ssh://user@build:2222", "")]
+    public void EngineOption_WritesTheAddressAsDockerTakesIt(string daemon, string expected)
     {
-        Assert.Equal(expected, DockerConnectionFactory.HostOption(new Uri(daemon)));
+        Assert.Equal(expected, string.Join(' ', DockerConnectionFactory.EngineOption("docker", new Uri(daemon))));
+    }
+
+    // Podman takes --url in every version and --host only since 4.2, and it knows unix, tcp and ssh addresses alone.
+    [Theory]
+    [InlineData("podman", "unix:///run/user/1000/podman/podman.sock", "--url unix:///run/user/1000/podman/podman.sock")]
+    [InlineData("/usr/bin/podman", "http://localhost:2375", "--url tcp://localhost:2375")]
+    [InlineData("/opt/podman/bin/podman-remote", "unix:///run/podman/podman.sock", "--url unix:///run/podman/podman.sock")]
+    [InlineData(@"C:\Program Files\RedHat\Podman\podman.exe", "npipe://./pipe/podman-machine-default", "")]
+    [InlineData("/opt/podman/docker", "unix:///run/podman/podman.sock", "--host unix:///run/podman/podman.sock")]
+    public void EngineOption_WritesTheAddressAsPodmanTakesIt(string runtime, string daemon, string expected)
+    {
+        Assert.Equal(expected, string.Join(' ', DockerConnectionFactory.EngineOption(runtime, new Uri(daemon))));
+    }
+
+    [Fact]
+    public async Task RuntimeCommand_NamesTheEngineAsTheConfiguredRuntimeTakesIt()
+    {
+        using var provider = new E2ETestServiceProvider();
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DockerRuntimePathSetting, "/usr/bin/podman");
+        using var strategy = new DockerExecutionStrategy(provider);
+
+        Assert.Equal($"/usr/bin/podman --url tcp://127.0.0.1:{port} info", await CommandOf(strategy, "info"));
     }
 
     private static Task<string> CommandOf(DockerExecutionStrategy strategy, params string[] arguments) =>

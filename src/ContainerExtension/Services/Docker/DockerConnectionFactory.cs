@@ -158,7 +158,7 @@ internal static partial class DockerConnectionFactory
                     probeCts.CancelAfter(TimeSpan.FromSeconds(5));
                     try
                     {
-                        (uri, runtime) = await DaemonEndpointValidator.ProbeUnixSocketAsync(ct: probeCts.Token).ConfigureAwait(false);
+                        (uri, runtime) = await DaemonEndpointValidator.ProbeUnixSocketAsync(probeCts.Token).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -278,15 +278,24 @@ internal static partial class DockerConnectionFactory
         (ex is HttpRequestException httpEx && (httpEx.InnerException is System.Net.Sockets.SocketException || httpEx.Message.Contains("connection refused", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
-    /// The daemon's address as the option <c>--host</c> of the <c>docker</c> command takes it, which <c>podman</c>
-    /// accepts as well: a socket path as it is, a Windows pipe with four slashes, and TCP for an HTTP address.
+    /// The option by which the command at <paramref name="runtime"/> goes to the engine at <paramref name="daemon"/>:
+    /// <c>--host</c> for <c>docker</c>, and <c>--url</c> for <c>podman</c>, which knows <c>--host</c> only since 4.2. A
+    /// socket path is written as it is, a Windows pipe with four slashes, and an HTTP address as TCP. Empty where the
+    /// command takes no such address and has to find the engine itself: Podman refuses a Windows pipe, and an address
+    /// such as <c>ssh://</c> is one that <c>docker</c> reads from <c>DOCKER_HOST</c>.
     /// </summary>
-    internal static string HostOption(Uri daemon) => daemon.Scheme switch
+    internal static string[] EngineOption(string runtime, Uri daemon)
     {
-        "unix" => $"unix://{daemon.LocalPath}",
-        "npipe" => $"npipe:////{daemon.Host}{daemon.AbsolutePath}",
-        _ => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
-    };
+        var isPodman = DockerCommandBuilder.ToolFileName(runtime).StartsWith("podman", StringComparison.Ordinal);
+        var address = daemon.Scheme switch
+        {
+            "unix" => $"unix://{daemon.LocalPath}",
+            "npipe" when !isPodman => $"npipe:////{daemon.Host}{daemon.AbsolutePath}",
+            "tcp" or "http" or "https" => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
+            _ => null,
+        };
+        return address is null ? [] : [isPodman ? "--url" : "--host", address];
+    }
 
     // Whether a daemon address names this machine: localhost or a loopback address. Uri.Host keeps the brackets of an
     // IPv6 address, which IPAddress.TryParse accepts; a name that merely starts like a loopback address is no loopback.

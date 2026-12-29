@@ -719,6 +719,50 @@ public sealed class ProjectRootMountTests : IDisposable
         Assert.DoesNotContain("FROM_OUTSIDE", refused.Message, StringComparison.Ordinal);
     }
 
+    // The folder a run names lies in the project, the place it resolves to beside it; that place can hold a project
+    // file of its own, and the link can be a folder above the working directory.
+    [Theory]
+    [InlineData("work", "work", false)]
+    [InlineData("work", "work", true)]
+    [InlineData("out", "out/netlist", false)]
+    [InlineData("out", "out/missing", false)]
+    public void WorkingDirectory_OutsideItsProject_FailsTheRunAndIsNamed(string link, string named, bool withProjectFile)
+    {
+        Directory.CreateDirectory(Path.Combine(_outside, "netlist"));
+        if (withProjectFile)
+        {
+            File.WriteAllText(Path.Combine(_outside, "other.fpgaproj"), "{}");
+        }
+        CreateLinkOrSkip(Path.Combine(_root, link), Path.Combine("..", "elsewhere"), isFolder: true);
+        var workingDir = Path.Combine(_root, named);
+
+        var refused = Assert.Throws<DockerExecutionException>(() => Build(Command("yosys", workingDir, "-q")));
+
+        Assert.Contains($"'{workingDir}'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{_root}'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WorkingDirectory_LinkedInsideItsProject_IsMountedWhereItLies()
+    {
+        CreateLinkOrSkip(Path.Combine(_root, "work"), Path.Combine("build", "netlist"), isFolder: true);
+
+        var p = Build(Command("yosys", Path.Combine(_root, "work"), "-q"));
+
+        Assert.Equal([$"{_root}:/workspace:ro", $"{_workingDir}:/workspace/build/netlist"], p.HostConfig.Binds);
+    }
+
+    // The project itself may be opened through a link.
+    [Fact]
+    public void WorkingDirectory_OfAProjectOpenedThroughALink_IsMounted()
+    {
+        CreateLinkOrSkip(Path.Combine(_outside, "shortcut"), _root, isFolder: true);
+
+        var p = Build(Command("yosys", Path.Combine(_outside, "shortcut", "build", "netlist"), "-q"));
+
+        Assert.Equal([$"{_root}:/workspace:ro", $"{_workingDir}:/workspace/build/netlist"], p.HostConfig.Binds);
+    }
+
     [Fact]
     public void EnvFile_ThatCannotBeRead_IsNamedInAWarningAndTheRunGoesOn()
     {

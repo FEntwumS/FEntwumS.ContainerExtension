@@ -51,11 +51,11 @@ public partial class DockerDiagnosticsView : UserControl
 
     // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there. Building
     // the command can wait for the engine; the terminal is then started on the thread of the caller, the UI thread.
-    private async Task<TerminalExecutionResult> RunInTerminalAsync(int minutes, params string[] arguments)
+    private async Task<TerminalExecutionResult> RunInTerminalAsync(TimeSpan limit, params string[] arguments)
     {
         var command = await _strategy.RuntimeCommandAsync(Services.Docker.DockerRunCommandFormatter.HostShell, arguments, CancellationToken.None).ConfigureAwait(true);
         return await _terminalService.ExecuteInTerminalAsync(TerminalLineReset + command, ContainerExtensionModule.DashboardTitle,
-            showInUi: true, timeout: TimeSpan.FromMinutes(minutes), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            showInUi: true, timeout: limit, cancellationToken: CancellationToken.None).ConfigureAwait(false);
     }
 
     // Pulls an image in the terminal; null when it is none to pull, which the status line then says. Registry tags are
@@ -73,7 +73,7 @@ public partial class DockerDiagnosticsView : UserControl
             return null;
         }
         ShowTemporaryStatus($"Pulling '{image}' in terminal...");
-        return await RunInTerminalAsync(minutes: 5, _strategy.PullArguments(image)).ConfigureAwait(false);
+        return await RunInTerminalAsync(TerminalReport.DownloadLimit, _strategy.PullArguments(image)).ConfigureAwait(false);
     }
 
     private readonly StackPanel _statusContent;
@@ -493,28 +493,8 @@ public partial class DockerDiagnosticsView : UserControl
                 return; // Prevent duplicate handlers on dock/undock cycles
             }
             _hasAttached = true;
-            try
-            {
-                await RefreshAllAsync();
-            }
-            catch (Exception ex)
-            {
-                ContainerTelemetry.TrackError("DockerDiagnosticsView", "RefreshAllAsync_Attach", ex);
-            }
-            try
-            {
-                await PopulateToolchainEnvironmentAsync();
-            }
-            catch (Exception ex)
-            {
-                ContainerTelemetry.TrackError("DockerDiagnosticsView", "PopulateToolchainEnvironment_Attach", ex);
-            }
-            // If the control detached during the awaits above, DetachedFromVisualTree already ran and reset
-            // _hasAttached; do not create a subscription that would then never be disposed (leaking the view).
-            if (!_hasAttached)
-            {
-                return;
-            }
+            // Before anything is asked: neither the focus nor the countdown may wait for the daemon or, below, for the
+            // registry, whose answer can take 15 seconds. Emits the current value at once, which starts the first refresh.
             _isVisibleSubscription?.Dispose();
             _isVisibleSubscription = this.GetObservable(IsVisibleProperty).Subscribe(visible =>
             {
@@ -533,10 +513,9 @@ public partial class DockerDiagnosticsView : UserControl
                             Dispatcher.UIThread.Post(() => { _searchBox.Focus(); });
                             _hasFocusedOnce = true;
                         }
-                        else
-                        {
-                            _ = RefreshAllSafeAsync();
-                        }
+                        // Begun before the timer and so not cancelled with it: a dashboard hidden during this refresh
+                        // would otherwise show the daemon as offline.
+                        _ = RefreshAllSafeAsync();
                         StartAutoRefreshTimer();
                     }
                     else
@@ -549,7 +528,14 @@ public partial class DockerDiagnosticsView : UserControl
                     ContainerTelemetry.TrackError("DockerDiagnosticsView", "AutoRefresh_IsVisible", ex);
                 }
             });
-            StartAutoRefreshTimer();
+            try
+            {
+                await PopulateToolchainEnvironmentAsync();
+            }
+            catch (Exception ex)
+            {
+                ContainerTelemetry.TrackError("DockerDiagnosticsView", "PopulateToolchainEnvironment_Attach", ex);
+            }
         });
         AttachedToVisualTree += (_, _) =>
         {
@@ -830,7 +816,7 @@ public partial class DockerDiagnosticsView : UserControl
 
     /// <summary>
     /// Starts the auto-refresh and countdown timers based on the Dashboard Refresh setting.
-    /// Called once after the initial data load completes.
+    /// Called when the dashboard appears.
     /// Stops any existing timers first to prevent GC pressure from rapid dock/undock cycles.
     /// </summary>
     private void StartAutoRefreshTimer()
@@ -838,32 +824,21 @@ public partial class DockerDiagnosticsView : UserControl
         // Stop any previously created timers to prevent accumulation on re-attach
         StopAutoRefreshTimer();
         _refreshCts = new CancellationTokenSource();
+        StartCountdown(ConfiguredRefreshInterval());
+    }
 
-        var interval = _settingsService.HasSetting(ContainerExtensionModule.DashboardRefreshSetting)
-          ? _settingsService.GetSettingValue<string>(ContainerExtensionModule.DashboardRefreshSetting)
-          : "Manual";
-        if (string.IsNullOrEmpty(interval) || string.Equals(interval, "Manual", StringComparison.Ordinal))
-        {
-            _countdownText.Text = "";
-            return;
-        }
+    private int ConfiguredRefreshInterval() => RefreshInterval.SecondsOf(
+        _settingsService.HasSetting(ContainerExtensionModule.DashboardRefreshSetting)
+            ? _settingsService.GetSettingValue<string>(ContainerExtensionModule.DashboardRefreshSetting)
+            : null);
 
-        if (interval.EndsWith("s", StringComparison.OrdinalIgnoreCase) &&
-            int.TryParse(interval.AsSpan(0, interval.Length - 1), out var secs))
-        {
-            _refreshIntervalSeconds = secs;
-        }
-        else if (interval.EndsWith("m", StringComparison.OrdinalIgnoreCase) &&
-                 int.TryParse(interval.AsSpan(0, interval.Length - 1), out var mins))
-        {
-            _refreshIntervalSeconds = mins * 60;
-        }
-        else
-        {
-            _refreshIntervalSeconds = 0;
-        }
-
-        if (_refreshIntervalSeconds <= 0)
+    // Replaces the countdown alone: a refresh under way goes on, since a cancelled one shows the daemon as offline.
+    private void StartCountdown(int intervalSeconds)
+    {
+        _autoRefreshTimer?.Stop();
+        _autoRefreshTimer = null;
+        _refreshIntervalSeconds = intervalSeconds;
+        if (_refreshIntervalSeconds == 0)
         {
             _countdownText.Text = "";
             return;
@@ -1020,6 +995,14 @@ public partial class DockerDiagnosticsView : UserControl
         if (!IsVisible || !_hasAttached)
         {
             return;
+        }
+
+        // Saving the settings starts a refresh, so a changed Dashboard Refresh takes hold here, also when that refresh
+        // ends below because another one is under way.
+        var interval = ConfiguredRefreshInterval();
+        if (_refreshCts != null && interval != _refreshIntervalSeconds)
+        {
+            StartCountdown(interval);
         }
 
         if (System.Threading.Interlocked.CompareExchange(ref _isRefreshingFlag, 1, 0) != 0)
@@ -1261,19 +1244,11 @@ public partial class DockerDiagnosticsView : UserControl
         });
 
         List<string> tags = new();
-        var refreshCts = _refreshCts;
-        CancellationToken refreshCt = default;
         try
         {
-            refreshCt = refreshCts?.Token ?? default;
-        }
-        catch (ObjectDisposedException)
-        {
-            refreshCt = default;
-        }
-        try
-        {
-            tags = await ContainerExtension.Registry.RegistryClient.FetchTagsAsync(currentImage, refreshCt).ConfigureAwait(false);
+            // Not tied to the refresh timer: a dashboard hidden meanwhile would then say that the image has no tags. The
+            // registry client gives up on its own.
+            tags = await ContainerExtension.Registry.RegistryClient.FetchTagsAsync(currentImage, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1379,6 +1354,8 @@ public partial class DockerDiagnosticsView : UserControl
                     btn.Content = pullStack;
                 });
 
+                var engine = _strategy.Client;
+                var imagesBefore = await ListImagesBeforePullAsync().ConfigureAwait(true);
                 if (await PullInTerminalAsync(activeImg).ConfigureAwait(false) is not { } pull)
                 {
                     return;
@@ -1386,8 +1363,8 @@ public partial class DockerDiagnosticsView : UserControl
 
                 if (pull.TimedOut || pull.ExitCode != 0)
                 {
-                    // A failed pull must not trigger a prune; surface the failure and keep existing layers intact.
-                    var detail = pull.TimedOut ? "the operation timed out" : $"exit code {pull.ExitCode}";
+                    // A failed pull must not remove an image; surface the failure and keep existing layers intact.
+                    var detail = pull.TimedOut ? "the pull timed out or the terminal did not start" : $"exit code {pull.ExitCode}";
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                     {
                         btn.Content = "Error";
@@ -1401,8 +1378,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
 
-                // Prune dangling images to free disk space
-                _ = _strategy.PruneDanglingImagesAsync(CancellationToken.None);
+                _ = RemoveReplacedImageAsync(activeImg, imagesBefore, engine);
             }
             catch (Exception ex)
             {
@@ -1427,12 +1403,51 @@ public partial class DockerDiagnosticsView : UserControl
                 });
             }
         });
-            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and safely cleans up old dangling layers.");
+            ToolTip.SetTip(btn, "Pulls the selected version of the toolchain and removes the image it replaces, unless that one has another tag, a container or no digest of its registry.");
             AutomationProperties.SetName(btn, "Check for toolchain updates and pull");
 
             row.Children.Add(btn);
             _toolchainContent.Children.Add(row);
         });
+    }
+
+    // None when the daemon does not answer: the pull goes on, and no image is then known to have been replaced by it.
+    private async Task<IList<Docker.DotNet.Models.ImagesListResponse>> ListImagesBeforePullAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            return await _strategy.ListImagesAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ContainerTelemetry.TrackError("DockerDiagnosticsView", "UpdateAndPullImage_ListImages", ex);
+            return [];
+        }
+    }
+
+    // Without this, every update would leave the image it replaces on the disk. A connection that has replaced the one to
+    // the engine meanwhile can lead to another engine, whose images the list from before says nothing about.
+    private async Task RemoveReplacedImageAsync(string image, IList<Docker.DotNet.Models.ImagesListResponse> imagesBefore, Docker.DotNet.DockerClient engine)
+    {
+        try
+        {
+            // Until then, the list can still be the one from before the end of the pull.
+            await Task.Delay(Services.Docker.DockerImageManager.ListLifetime, CancellationToken.None).ConfigureAwait(false);
+            var images = await _strategy.ListImagesAsync(CancellationToken.None).ConfigureAwait(false);
+            var containers = await _strategy.ListContainersAsync(CancellationToken.None).ConfigureAwait(false);
+            if (ReferenceEquals(engine, _strategy.Client)
+                && Services.Docker.DockerImageManager.FindReplacedImage(image, imagesBefore, images, containers) is { } replaced)
+            {
+                await _strategy.RemoveImageAsync(replaced, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The update itself is done. The engine refuses to remove an image that a container has begun to use; it then
+            // stays like any other unused image.
+            ContainerTelemetry.TrackError("DockerDiagnosticsView", "RemoveReplacedImage", ex);
+        }
     }
 
     /// <summary>Populates the Connection Status section with daemon health and system info.</summary>
@@ -1912,7 +1927,14 @@ public partial class DockerDiagnosticsView : UserControl
         {
             try
             {
-                await PullInTerminalAsync(_strategy.GetDefaultImage()).ConfigureAwait(false);
+                var image = _strategy.GetDefaultImage();
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (await PullInTerminalAsync(image).ConfigureAwait(false) is { } pull)
+                {
+                    // Stays until it is closed: a pull can take longer than somebody watches it.
+                    var (message, isError) = TerminalReport.For($"Pull of '{image}'", pull, System.Diagnostics.Stopwatch.GetElapsedTime(started));
+                    ShowTemporaryStatus(message, isError, isTemporary: false);
+                }
             }
             catch (Exception ex)
             {
@@ -1999,23 +2021,21 @@ public partial class DockerDiagnosticsView : UserControl
                 }
 
                 buildArgs.AddRange(["-t", tag, "-f", dockerfilePath, buildContextDir]);
-                var build = await RunInTerminalAsync(minutes: 20, [.. buildArgs]).ConfigureAwait(false);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var build = await RunInTerminalAsync(TerminalReport.DownloadLimit, [.. buildArgs]).ConfigureAwait(false);
+                var (message, isError) = TerminalReport.For($"Build of '{tag}'", build, System.Diagnostics.Stopwatch.GetElapsedTime(started));
 
-                if (setAsDefault)
+                // Only promote the freshly-built image to the default once the build actually succeeded —
+                // the terminal reports a real exit code, so a failed/timed-out build leaves the default intact.
+                if (setAsDefault && !isError)
                 {
-                    // Only promote the freshly-built image to the default once the build actually succeeded —
-                    // the terminal reports a real exit code, so a failed/timed-out build leaves the default intact.
-                    if (!build.TimedOut && build.ExitCode == 0)
-                    {
-                        _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, tag);
-                        ShowTemporaryStatus($"Built and set '{tag}' as the default toolchain image.", isError: false, isTemporary: false);
-                        _ = RefreshAllSafeAsync();
-                    }
-                    else
-                    {
-                        var why = build.TimedOut ? "timed out" : $"exit code {build.ExitCode}";
-                        ShowTemporaryStatus($"Build {why}; default image left unchanged.", isError: true);
-                    }
+                    _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, tag);
+                    ShowTemporaryStatus($"Built and set '{tag}' as the default toolchain image.", isError: false, isTemporary: false);
+                    _ = RefreshAllSafeAsync();
+                }
+                else
+                {
+                    ShowTemporaryStatus(setAsDefault ? $"{message} The default image is left unchanged." : message, isError, isTemporary: false);
                 }
             }
             catch (Exception ex)
@@ -2070,7 +2090,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning unused images in terminal...");
-                await RunInTerminalAsync(minutes: 2, "image", "prune", "-a", "-f").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "image", "prune", "-a", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2093,7 +2113,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Running Hello-World test in terminal...");
-                await RunInTerminalAsync(minutes: 2, "run", "--rm", "hello-world").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "run", "--rm", "hello-world").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2107,7 +2127,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Querying Engine Info in terminal...");
-                await RunInTerminalAsync(minutes: 1, "info").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(1), "info").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2126,7 +2146,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning system in terminal...");
-                await RunInTerminalAsync(minutes: 2, "system", "prune", "-f").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "system", "prune", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {

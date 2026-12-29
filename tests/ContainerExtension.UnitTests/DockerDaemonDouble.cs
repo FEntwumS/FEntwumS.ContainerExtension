@@ -55,7 +55,8 @@ internal sealed class DockerDaemonDouble : IDisposable
 
     /// <summary>
     /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
-    /// registry refuses can also come back as 200 with the error in a line of the body. When null, a pull gets 404.
+    /// registry refuses can also come back as 200 with the error in a line of the body. An <see cref="IOException"/> it
+    /// throws breaks the pull off. When null, a pull gets 404.
     /// </summary>
     public Func<string, (string Status, string Body)>? OnImagePull { get; set; }
 
@@ -78,6 +79,26 @@ internal sealed class DockerDaemonDouble : IDisposable
 
     /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
     public string? SystemInfo { get; set; }
+
+    /// <summary>When set, runs before the answer to <c>GET /info</c>, so that a test can hold that answer back.</summary>
+    public Action? OnSystemInfo { get; set; }
+
+    /// <summary>
+    /// When set, runs before the answer to the request that waits for a container to end. An <see cref="IOException"/>
+    /// it throws breaks that connection without an answer.
+    /// </summary>
+    public Action? OnContainerWait { get; set; }
+
+    /// <summary>
+    /// The body of the answer to the request that waits for a container to end; when null, it carries <see cref="ExitCode"/>.
+    /// </summary>
+    public string? WaitAnswer { get; set; }
+
+    /// <summary>
+    /// Whether the inspection of a container says that a process of it was killed for lack of memory; with null, the
+    /// inspection fails.
+    /// </summary>
+    public bool? OomKilled { get; set; } = false;
 
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
@@ -145,6 +166,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 if (isImageInspect)
                 {
                     onImageInspect?.Invoke();
+                }
+                if (path.EndsWith("/info", StringComparison.Ordinal))
+                {
+                    OnSystemInfo?.Invoke();
                 }
                 if (path.Contains("/containers/create", StringComparison.Ordinal))
                 {
@@ -223,9 +248,12 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
-                return JsonAnswer("200 OK", $"{{\"StatusCode\":{ExitCode}}}");
+                OnContainerWait?.Invoke();
+                return JsonAnswer("200 OK", WaitAnswer ?? $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
-                return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
+                return OomKilled is { } oomKilled
+                    ? JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":{(oomKilled ? "true" : "false")}}}}}")
+                    : JsonAnswer("500 Internal Server Error", "{\"message\":\"no state\"}");
             case "DELETE":
                 Containers.TryRemove(id, out _);
                 if (path.Split('?')[^1].Split('&').Any(parameter => parameter is "v=1" or "v=true"))
@@ -273,9 +301,19 @@ internal sealed class DockerDaemonDouble : IDisposable
         return (string.Empty, string.Empty);
     }
 
-    public void Dispose()
+    /// <summary>Stops as a daemon does that ends: open connections break, and new ones are refused.</summary>
+    public void Stop()
     {
         _stop.Cancel();
+        RefuseConnections();
+    }
+
+    /// <summary>Refuses new connections, while the open ones still get their answer.</summary>
+    public void RefuseConnections() => _listener.Stop();
+
+    public void Dispose()
+    {
+        Stop();
         _listener.Dispose();
         try
         {

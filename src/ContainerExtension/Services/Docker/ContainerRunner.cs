@@ -45,9 +45,10 @@ internal sealed class ContainerRunner
 
     /// <summary>
     /// Makes sure that <paramref name="image"/> is on this machine, as the pull policy says, and returns what
-    /// <see cref="ImagePull.DigestOf"/> says of it.
+    /// <see cref="ImagePull.DigestOf"/> says of it. Calls <paramref name="pullStarts"/> right before a pull, with whether
+    /// the image is on this machine already.
     /// </summary>
-    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
+    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct, Action<bool>? pullStarts = null)
     {
         ImageInspectResponse? local = null;
         var pullPolicy = _settings.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
@@ -76,6 +77,7 @@ internal sealed class ContainerRunner
             _console.SdkLog(command, local != null
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
+            pullStarts?.Invoke(local != null);
 
             try
             {
@@ -116,7 +118,9 @@ internal sealed class ContainerRunner
         }
     }
 
-    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled);
+    // OomKilled is also set on exit code 137 alone when the container cannot be inspected; OomReported only when the
+    // engine says that a process of the container was killed for lack of memory.
+    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled, bool OomReported = false);
 
     // Merge a late-arriving stats profile into whatever the run already captured. An earlier capture always
     // wins, so the OOM correction applied after container inspect is never overwritten by the stats sampler
@@ -186,6 +190,24 @@ internal sealed class ContainerRunner
 
         if (Interlocked.CompareExchange(ref sampleCount, 0, 0) == 0) return null;
         return new ResourceProfile(Interlocked.Read(ref peakMemory), Math.Round(Volatile.Read(ref maxCpu), 1), sampleCount, false);
+    }
+
+    private const string NoExitCode = "The answer of the container engine ended before it said how the tool ended. Run the tool again.";
+    private const string EngineStopped = "The container engine stopped while the tool ran, so how the tool ended is unknown. Start the engine and run the tool again.";
+
+    private async Task<bool> EngineAnswersAsync(CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await _client.System.PingAsync(limit.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
     }
 
     internal async Task<(long exitCode, string output, bool wasCancelled, ResourceProfile? profile)> RunContainerAsync(
@@ -401,13 +423,24 @@ internal sealed class ContainerRunner
             try
             {
                 var wait = await _client.Containers.WaitContainerAsync(containerId, ct).ConfigureAwait(false);
-                exitCode = wait.StatusCode;
+                // An engine that ends while the request waits can end its answer before anything stands in it.
+                exitCode = (wait ?? throw new IOException(NoExitCode)).StatusCode;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 Volatile.Write(ref wasCancelledFlag, 1);
                 // The strategy reports the cancellation to the host; this notice is a diagnostic, not output of the tool.
                 _console.SdkLog(command, "[Docker SDK] Container execution was cancelled.", RankInfo);
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or DockerApiException))
+            {
+                // The connection broke. Only when no engine answers any more is that known to be why.
+                if (await EngineAnswersAsync(ct).ConfigureAwait(false))
+                {
+                    throw;
+                }
+                ct.ThrowIfCancellationRequested();
+                throw new DockerExecutionException(EngineStopped, ex);
             }
 
             if (statsCts != null) await statsCts.CancelAsync().ConfigureAwait(false);
@@ -455,7 +488,7 @@ internal sealed class ContainerRunner
                 {
                     // Synthesize a minimal profile when OOM is detected but no stats sample was
                     // captured (very short-lived container), so the OOM condition is never dropped.
-                    profile = profile is null ? new ResourceProfile(0, 0, 0, true) : profile with { OomKilled = true };
+                    profile = (profile ?? new ResourceProfile(0, 0, 0, true)) with { OomKilled = true, OomReported = true };
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
