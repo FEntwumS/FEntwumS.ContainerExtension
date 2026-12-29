@@ -74,6 +74,18 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// </summary>
     public bool RunsContainers { get; set; }
 
+    /// <summary>
+    /// The lines that every container prints instead of <c>done</c>, the first at once and each other one after
+    /// <see cref="OutputInterval"/>, however soon the container has ended.
+    /// </summary>
+    public string[]? OutputLines { get; set; }
+
+    /// <summary>The time between two <see cref="OutputLines"/>.</summary>
+    public TimeSpan OutputInterval { get; set; }
+
+    /// <summary>When true, the output of a container does not end after its last line.</summary>
+    public bool OutputStaysOpen { get; set; }
+
     /// <summary>The exit code of every container that the double runs.</summary>
     public int ExitCode { get; set; }
 
@@ -175,6 +187,11 @@ internal sealed class DockerDaemonDouble : IDisposable
                 {
                     OnContainerCreate?.Invoke(requestBody);
                 }
+                if (OutputLines is { } outputLines && path.Contains("/attach", StringComparison.Ordinal))
+                {
+                    await PrintAsync(stream, outputLines);
+                    return;
+                }
                 if (RunsContainers && path.Contains("/containers/", StringComparison.Ordinal))
                 {
                     await stream.WriteAsync(AnswerForContainer(parts[0], path, requestBody), _stop.Token);
@@ -202,6 +219,23 @@ internal sealed class DockerDaemonDouble : IDisposable
             {
                 // The client went away or the double stopped; there is nobody left to answer.
             }
+        }
+    }
+
+    private static ReadOnlySpan<byte> RawStreamHead => "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n"u8;
+
+    private async Task PrintAsync(NetworkStream stream, string[] lines)
+    {
+        await stream.WriteAsync(RawStreamHead.ToArray(), _stop.Token);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            await Task.Delay(i == 0 ? TimeSpan.Zero : OutputInterval, _stop.Token);
+            var text = Encoding.UTF8.GetBytes(lines[i] + "\n");
+            await stream.WriteAsync((byte[])[1, 0, 0, 0, 0, 0, (byte)(text.Length >> 8), (byte)text.Length, .. text], _stop.Token);
+        }
+        if (OutputStaysOpen)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, _stop.Token);
         }
     }
 
@@ -233,11 +267,7 @@ internal sealed class DockerDaemonDouble : IDisposable
         {
             case "attach":
                 // One frame of the multiplexed stream: 1 for stdout, three zeros, the length in four bytes, the text.
-                return
-                [
-                    .. "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n"u8,
-                    1, 0, 0, 0, 0, 0, 0, 5, .. "done\n"u8,
-                ];
+                return [.. RawStreamHead, 1, 0, 0, 0, 0, 0, 0, 5, .. "done\n"u8];
             case "start":
                 if (autoRemove)
                 {

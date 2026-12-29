@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An empty Execution History names the log level that keeps it empty, and where to change it. Previously, it asked to run a tool even after a successful run, which the default level `Errors Only` does not record, nor does `Off`.
 - An entry of the Execution History that release 1.2.10 or earlier wrote has no **Pin** anymore. Up to 1.2.9, the log held the ID of the image on this machine as its digest, so the copied reference named an image that no registry knows. The log now has the key `image_digest` instead of `digest`.
 - A progress display that goes back to the start of its line, such as that of a programmer, shows each step at once, as in a native run, and so does the log window. Previously, a carriage return without a line feed ended no line, so all steps came together when the tool ended the line. A line of more than 8 MiB is passed on in parts instead of being dropped.
+- The output that is still on its way when a tool has ended is read to its end. Previously, a run dropped what came later than 5 s after the end of the tool and still counted as successful. When the engine does not end the output, a warning now says that the last lines can be missing.
 
 ### Documentation
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New tests check the sentence of an empty Execution History at every log level.
 - New tests check that an entry of release 1.2.9 has no reference to pin and that a recorded digest is read back.
 - New tests check that the output of a tool is split into lines as .NET splits it for a tool on the host.
+- New tests cover output that arrives long after the end of a tool and output that the engine never ends.
 
 ## [1.2.10] - 2026-12-29
 

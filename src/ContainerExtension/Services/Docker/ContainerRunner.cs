@@ -195,6 +195,37 @@ internal sealed class ContainerRunner
     private const string NoExitCode = "The answer of the container engine ended before it said how the tool ended. Run the tool again.";
     private const string EngineStopped = "The container engine stopped while the tool ran, so how the tool ended is unknown. Start the engine and run the tool again.";
 
+    // How long the output of a tool that has ended may pause, and how long the rest of it may take in all. The output that
+    // is still on its way ends by itself; the limits serve an engine that never ends the stream.
+    private static readonly TimeSpan OutputPause = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan OutputRest = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Waits for <paramref name="reading"/>, which reads the output of a tool that has ended, as long as
+    /// <paramref name="received"/> grows within every <paramref name="pause"/> and no longer than about
+    /// <paramref name="rest"/>. False when the reading had not come to an end by then.
+    /// </summary>
+    internal static async Task<bool> OutputEndedAsync(Task reading, Func<long> received, TimeSpan pause, TimeSpan rest)
+    {
+        var waited = Stopwatch.StartNew();
+        long before;
+        do
+        {
+            before = received();
+            try
+            {
+                await reading.WaitAsync(pause, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }
+            catch (TimeoutException) when (!reading.IsCompleted)
+            {
+                // Still open; go on while something arrives.
+            }
+        }
+        while (received() != before && waited.Elapsed < rest);
+        return false;
+    }
+
     private async Task<bool> EngineAnswersAsync(CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -302,6 +333,7 @@ internal sealed class ContainerRunner
         Task<ResourceProfile?>? statsTask = null;
         CancellationTokenSource? statsCts = null;
         CancellationTokenSource? readCts = null;
+        long received = 0;
         // Hoisted out of a using-declaration so it is disposed in the finally AFTER readTask drains; a using
         // here would dispose the stream while the read loop could still touch it on an early-throw path.
         MultiplexedStream? stream = null;
@@ -352,6 +384,7 @@ internal sealed class ContainerRunner
                         readToken.ThrowIfCancellationRequested();
                         var result = await stream.ReadOutputAsync(buffer, 0, buffer.Length, readToken).ConfigureAwait(false);
                         if (result.EOF) break;
+                        Interlocked.Add(ref received, result.Count);
 
                         int charCount;
                         if (result.Target == MultiplexedStream.TargetStream.StandardError)
@@ -437,31 +470,15 @@ internal sealed class ContainerRunner
 
             if (statsCts != null) await statsCts.CancelAsync().ConfigureAwait(false);
 
-            // On a normal container exit, drain the attach stream to EOF instead of cancelling
-            // the read loop immediately — output written just before the container stopped may
-            // still be buffered in the stream and would otherwise be lost. Only force-cancel the
-            // read loop on the genuine cancellation/timeout path, or if EOF does not arrive in
-            // a bounded window.
-            if (readTask != null)
+            // What the tool wrote before it ended can still be on its way, so a run that was not cancelled reads on to the
+            // end of the stream before it stops the reading.
+            if (Volatile.Read(ref wasCancelledFlag) == 0
+                && !await OutputEndedAsync(readTask, () => Interlocked.Read(ref received), OutputPause, OutputRest).ConfigureAwait(false))
             {
-                if (Volatile.Read(ref wasCancelledFlag) != 0)
-                {
-                    if (readCts != null) await readCts.CancelAsync().ConfigureAwait(false);
-                    await readTask.ConfigureAwait(false);
-                }
-                else
-                {
-                    try
-                    {
-                        await readTask.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (TimeoutException)
-                    {
-                        if (readCts != null) await readCts.CancelAsync().ConfigureAwait(false);
-                        await readTask.ConfigureAwait(false);
-                    }
-                }
+                Warn(command, "The tool has ended, but the engine did not end its output, so the last lines can be missing.");
             }
+            await readCts.CancelAsync().ConfigureAwait(false);
+            await readTask.ConfigureAwait(false);
 
             try { profile = await statsTask.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false); }
             catch (TimeoutException)
