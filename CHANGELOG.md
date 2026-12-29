@@ -26,6 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the `.env` file of the working directory cannot be read, an error line names the file and says that the run goes on without its variables. Previously, only the error log did.
 - When no container engine is found on Linux or macOS, the Container Dashboard and the notification at the start say so. Previously, the dashboard named Docker as installed but not running. Both also say that a tool that runs in a container fails until an engine answers, or that tools run on this machine when **Allow Native Fallback** is on.
 - The hint of the setting **Container Runtime Path** says that an empty field means `docker` from the `PATH`. Previously, it promised to find Podman as well.
+- A simulation with Verilator starts in the container. Previously, the container got the file name of the built model alone, `simulation`, and did not find it. A program that lies in the project is now started from there, unless it is named like a tool.
+- A container engine that takes a request and does not answer it, or that stops while a tool runs, is named in the error of the run. Previously, the first was reported as a cancellation without an error, the second as a `NullReferenceException` or "The requested failed, see inner exception for details."
+- A run that has to pull its image first says so in the output window when the pull starts and when it has ended, at every log level. Previously, only the level `Verbose` showed it, and the run looked as if the tool hung. When the Execution Timeout ends a pull, the error names the pull.
+- When the engine reports that a process of a run was killed for lack of memory, the line with the exit code says so and names the Memory Limit in force. Previously, it was "exited with code 137" alone.
+- Rancher Desktop without administrative access (`~/.rd/docker.sock`) and a Podman machine on macOS without `podman-mac-helper` are found without a **Custom Daemon Socket**. They are looked for last, so another engine found before is still the one used. When `/var/run/docker.sock` leads to Rancher Desktop, the dashboard names it. Previously, it named Docker and offered to open Docker Desktop. This has not been tried with a real Rancher Desktop or Podman machine.
+- **Pull Image**, **Check for Updates & Pull** and **Build Local Image** have 3 hours to finish. Previously, a pull was interrupted after 5 minutes and a build after 20, which is too short for a slow connection.
+- The Container Dashboard says how a pull with **Pull Image** and a build with **Build Local Image** have ended: that they are complete, that they timed out or which exit code they had. Previously, the line "Pulling ..." disappeared after 6 seconds, and only a build with **Build & Set Default** named its failure.
+- OneWare Studio stays responsive while the log window of a container is open. Previously, the window set its whole text again several times a second, so from some hundred lines on the interface stuttered, and with a tool that prints a lot it stopped answering.
+- The log window follows new lines only while its end is in view. Previously, new lines took a reader who had scrolled up back to the end.
+- The Container Dashboard puts the focus into its search box when it opens, and not later. Previously, it did so once the registry of the default image had answered, up to 15 seconds later, so what was typed in the editor went into the search box. Until then, it did not refresh itself either.
+- A changed **Dashboard Refresh** applies as soon as the settings are saved in the dashboard. Previously, it applied only when the dashboard was opened again.
+- **Check for Updates & Pull** removes only the image that its pull replaces, and keeps it when it has another tag or a container. Previously, it removed every image from the engine that had neither a tag nor a container, those of other projects included.
 
 ### Documentation
 
@@ -33,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The limitations guide and the troubleshooting guide say that a run does not use the login of `docker login`, and how to pull an image of a private registry before the run. Previously, they said that such a pull works.
 - The contributing guide names every `hdlc/*` image of the container tests that is published for `linux/amd64` alone.
 - The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
+- The configuration guide says which program of a project a run starts from the project, that the pull of an image counts towards the Execution Timeout, and that the output window announces such a pull at every log level. The troubleshooting of the telemetry guide and the engine table of the README name the two new sockets.
+- The getting-started guide says that the dashboard reports the end of a build, and that a build or a pull is stopped after 3 hours.
+
+### Tests
+
+- New tests cover the program of a project that a run starts, an engine that does not answer or stops, the notices about a pull, a run that is short of memory and the search for the two new sockets, against a stand-in for the engine.
+- New tests cover the report of a pull or a build, the text of the log window, the interval of the dashboard and the choice of the image that an update replaces. The windows themselves were checked with Avalonia's headless platform.
 
 ## [1.2.9] - 2026-12-22
 
