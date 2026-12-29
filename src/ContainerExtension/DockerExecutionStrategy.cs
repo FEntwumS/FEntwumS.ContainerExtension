@@ -1112,6 +1112,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         long exitCode = -1;
         bool nativeFallbackUsed = false;
         bool wasCancelled = false;
+        // Whether the image is being pulled, so that a timeout can say so.
+        bool pulling = false;
         ContainerRunner.ResourceProfile? resourceProfile = null;
 
         var timeoutMinutes = _settingsService.SafeGetSetting<double>(ContainerExtensionModule.TimeoutSetting, 0);
@@ -1301,7 +1303,22 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Ensuring image '{image}' is available...", RankInfo);
             // One runner for the whole run, even if a connection built anew meanwhile replaces the current one.
             var runner = _runner!;
-            imageDigest = await runner.EnsureImageAsync(image, command, ct).ConfigureAwait(false);
+            // The first pull of an image can take many minutes, so a foreground run announces it at every log level.
+            var announced = false;
+            imageDigest = await runner.EnsureImageAsync(image, command, ct, imageIsHere =>
+            {
+                pulling = true;
+                announced = outcome != null && !imageIsHere;
+                if (announced)
+                {
+                    HostFeedback.WriteNotice(RunReport.PullStarts(command, image), Brushes.CornflowerBlue);
+                }
+            }).ConfigureAwait(false);
+            pulling = false;
+            if (announced)
+            {
+                HostFeedback.WriteNotice(RunReport.PullEnded(command, image), Brushes.CornflowerBlue);
+            }
             _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest}", RankInfo);
 
             // A pull can take long, and a writing run in the same project can replace a folder or a .git with a
@@ -1357,7 +1374,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             // Timed out only when the timeout fired and the caller did not cancel, as for a cancelled container above.
             var timedOut = timeoutMinutes > 0 && timeoutCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested;
             errorMessage = timedOut
-              ? $"Execution timed out after {timeoutMinutes:N0} minute(s)."
+              ? $"Execution timed out after {timeoutMinutes:N0} minute(s){(pulling ? $", during the pull of '{image}', which counts towards the Execution Timeout" : "")}."
               : "Operation cancelled.";
             // ExecuteAsync reports a cancellation to the host; only a timeout needs a line saying why the run stopped.
             if (timedOut)

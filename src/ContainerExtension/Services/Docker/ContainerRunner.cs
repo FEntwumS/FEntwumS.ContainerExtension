@@ -45,9 +45,10 @@ internal sealed class ContainerRunner
 
     /// <summary>
     /// Makes sure that <paramref name="image"/> is on this machine, as the pull policy says, and returns what
-    /// <see cref="ImagePull.DigestOf"/> says of it.
+    /// <see cref="ImagePull.DigestOf"/> says of it. Calls <paramref name="pullStarts"/> right before a pull, with whether
+    /// the image is on this machine already.
     /// </summary>
-    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
+    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct, Action<bool>? pullStarts = null)
     {
         ImageInspectResponse? local = null;
         var pullPolicy = _settings.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
@@ -76,6 +77,7 @@ internal sealed class ContainerRunner
             _console.SdkLog(command, local != null
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
+            pullStarts?.Invoke(local != null);
 
             try
             {

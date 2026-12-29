@@ -140,7 +140,8 @@ internal sealed class NoRunStatus : IHostRunStatus
 
 /// <summary>
 /// The lines OneWare's native strategy writes around every foreground run, whatever handlers the caller
-/// set: the command line before the run, and a cancellation or a non-zero exit code after it.
+/// set: the command line before the run, and a cancellation or a non-zero exit code after it. The two about a pull are
+/// the extension's own.
 /// </summary>
 internal static class RunReport
 {
@@ -149,6 +150,10 @@ internal static class RunReport
         var arguments = string.Join(' ', command.Arguments.Select(x => x.Contains(' ') ? $"\"{x}\"" : x));
         return $"{Prefix(command)} {arguments}";
     }
+
+    internal static string PullStarts(ToolCommand command, string image) => $"{Prefix(command)} waits for the pull of '{image}', which is not on this machine yet";
+
+    internal static string PullEnded(ToolCommand command, string image) => $"{Prefix(command)} starts, the pull of '{image}' has ended";
 
     internal static string Cancelled(ToolCommand command) => $"{Prefix(command)} cancelled!";
 

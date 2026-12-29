@@ -55,7 +55,8 @@ internal sealed class DockerDaemonDouble : IDisposable
 
     /// <summary>
     /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
-    /// registry refuses can also come back as 200 with the error in a line of the body. When null, a pull gets 404.
+    /// registry refuses can also come back as 200 with the error in a line of the body. An <see cref="IOException"/> it
+    /// throws breaks the pull off. When null, a pull gets 404.
     /// </summary>
     public Func<string, (string Status, string Body)>? OnImagePull { get; set; }
 
