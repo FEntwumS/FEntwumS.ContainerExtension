@@ -1045,7 +1045,7 @@ public partial class DockerDiagnosticsView : UserControl
         {
             return;
         }
-        _headerTitle.Text = ContainerExtensionModule.DashboardTitle;
+        UpdateHeaderBadge(containers.Count);
         ToolTip.SetTip(_headerTitle, null);
         PopulateStatus(true, info);
 
@@ -1116,7 +1116,6 @@ public partial class DockerDiagnosticsView : UserControl
         PopulateConfig(settings);
         SetDaemonActionsEnabled(true);
         _ = PopulateTelemetryAsync();
-        UpdateHeaderBadge(containers.Count);
         UpdateLastRefreshedTimestamp();
     }
 
@@ -1127,7 +1126,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             return;
         }
-        _headerTitle.Text = $"{ContainerExtensionModule.DashboardTitle} — Offline / API Error";
+        UpdateHeaderBadge(0);
+        _headerTitle.Text += " — Offline / API Error";
         ToolTip.SetTip(_headerTitle, ex.Message);
         SetDaemonActionsEnabled(false);
         PopulateStatus(false, null);
@@ -1146,7 +1146,6 @@ public partial class DockerDiagnosticsView : UserControl
         PopulateConfig(settings);
         PopulateOfflineSections(); // Clear stale lists and show offline sections
         _ = PopulateTelemetryAsync();
-        UpdateHeaderBadge(0);
         UpdateLastRefreshedTimestamp();
 
         if (_wasDockerOnline == null || _wasDockerOnline == true)
@@ -2102,19 +2101,18 @@ public partial class DockerDiagnosticsView : UserControl
         _daemonActions.Opacity = enabled ? 1.0 : 0.5;
     }
 
-    /// <summary>Updates the header title to include the container count badge.</summary>
+    /// <summary>Updates the title of the header and of the tab to include the container count badge.</summary>
     private void UpdateHeaderBadge(int containerCount)
     {
         var badgeText = containerCount > 99 ? "99+" : containerCount.ToString();
-        _headerTitle.Text = containerCount > 0
+        var title = containerCount > 0
           ? $"{ContainerExtensionModule.DashboardTitle} ({badgeText})"
           : ContainerExtensionModule.DashboardTitle;
 
+        _headerTitle.Text = title;
         if (DataContext is ViewModels.DockerDiagnosticsViewModel vm)
         {
-            vm.Title = containerCount > 0
-              ? $"{ContainerExtensionModule.DashboardTitle} ({badgeText})"
-              : ContainerExtensionModule.DashboardTitle;
+            vm.Title = title;
         }
     }
 
