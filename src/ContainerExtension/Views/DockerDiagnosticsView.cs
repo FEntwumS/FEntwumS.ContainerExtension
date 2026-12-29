@@ -1084,7 +1084,7 @@ public partial class DockerDiagnosticsView : UserControl
         // Skip-if-unchanged: compare a lightweight fingerprint of container/image data to avoid a
         // full UI tree rebuild when nothing has changed (critical at 2s/5s refresh rates).
         var containerFp = DashboardFingerprint.ForContainers(containers);
-        var imageFp = HashCode.Combine(images.Count, images.Sum(i => i.Size));
+        var imageFp = DashboardFingerprint.ForImages(images);
 
         if (containerFp != _lastContainerFingerprint)
         {

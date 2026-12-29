@@ -36,6 +36,34 @@ public sealed class DashboardFingerprintTests
         Assert.NotEqual(DashboardFingerprint.ForContainers(baseline), DashboardFingerprint.ForContainers(changed));
     }
 
+    // Two images of the same size, as the dashboard gets them from the engine.
+    private static List<ImagesListResponse> Images(params string[] tags) =>
+        [new() { ID = "sha256:a", Size = 1000, RepoTags = tags }, new() { ID = "sha256:b", Size = 1000, RepoTags = null }];
+
+    [Fact]
+    public void ForImages_SameImages_ProduceEqualFingerprint()
+    {
+        Assert.Equal(DashboardFingerprint.ForImages(Images("me/tool:1", "me/tool:2")), DashboardFingerprint.ForImages(Images("me/tool:1", "me/tool:2")));
+    }
+
+    [Theory]
+    [InlineData("me/tool:new")]
+    [InlineData("me/tool:old", "me/tool:new")]
+    [InlineData]
+    public void ForImages_AnotherTag_ChangesFingerprint(params string[] tags)
+    {
+        Assert.NotEqual(DashboardFingerprint.ForImages(Images("me/tool:old")), DashboardFingerprint.ForImages(Images(tags)));
+    }
+
+    [Fact]
+    public void ForImages_AnotherImageOfTheSameSize_ChangesFingerprint()
+    {
+        var replaced = Images("me/tool:old");
+        replaced[0].ID = "sha256:c";
+
+        Assert.NotEqual(DashboardFingerprint.ForImages(Images("me/tool:old")), DashboardFingerprint.ForImages(replaced));
+    }
+
     [Fact]
     public void ForContainers_CountChange_ChangesFingerprint()
     {
