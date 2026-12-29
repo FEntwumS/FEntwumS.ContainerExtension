@@ -39,8 +39,8 @@ RUN wget --progress=dot:giga --retry-connrefused --read-timeout=60 --timeout=30 
 RUN find /opt/oss-cad-suite -xdev \( -perm -4000 -o -perm -2000 \) -type f -exec chmod a-s {} + \
     && chmod -R a-w /opt/oss-cad-suite
 
-# Stage 2
-FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+# Stage 2. CI names it to build it without its cache (.github/workflows/docker-build.yml).
+FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS toolchain
 
 LABEL org.opencontainers.image.authors="YosysHQ, Mert Torun"
 LABEL org.opencontainers.image.title="OSS CAD Suite"
