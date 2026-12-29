@@ -118,7 +118,9 @@ internal sealed class ContainerRunner
         }
     }
 
-    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled);
+    // OomKilled is also set on exit code 137 alone when the container cannot be inspected; OomReported only when the
+    // engine says that a process of the container was killed for lack of memory.
+    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled, bool OomReported = false);
 
     // Merge a late-arriving stats profile into whatever the run already captured. An earlier capture always
     // wins, so the OOM correction applied after container inspect is never overwritten by the stats sampler
@@ -485,7 +487,7 @@ internal sealed class ContainerRunner
                 {
                     // Synthesize a minimal profile when OOM is detected but no stats sample was
                     // captured (very short-lived container), so the OOM condition is never dropped.
-                    profile = profile is null ? new ResourceProfile(0, 0, 0, true) : profile with { OomKilled = true };
+                    profile = (profile ?? new ResourceProfile(0, 0, 0, true)) with { OomKilled = true, OomReported = true };
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

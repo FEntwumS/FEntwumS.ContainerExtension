@@ -91,6 +91,12 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// </summary>
     public string? WaitAnswer { get; set; }
 
+    /// <summary>
+    /// Whether the inspection of a container says that a process of it was killed for lack of memory; with null, the
+    /// inspection fails.
+    /// </summary>
+    public bool? OomKilled { get; set; } = false;
+
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
 
@@ -238,7 +244,9 @@ internal sealed class DockerDaemonDouble : IDisposable
                 OnContainerWait?.Invoke();
                 return JsonAnswer("200 OK", WaitAnswer ?? $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
-                return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
+                return OomKilled is { } oomKilled
+                    ? JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":{(oomKilled ? "true" : "false")}}}}}")
+                    : JsonAnswer("500 Internal Server Error", "{\"message\":\"no state\"}");
             case "DELETE":
                 Containers.TryRemove(id, out _);
                 if (path.Split('?')[^1].Split('&').Any(parameter => parameter is "v=1" or "v=true"))

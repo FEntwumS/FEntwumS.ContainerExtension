@@ -998,7 +998,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         else if (outcome.ExitCode is { } exitCode && exitCode != 0)
         {
-            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode));
+            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode, outcome.OutOfMemoryAt));
         }
         return (success && !verdict.Rejected && !status.Terminated, output);
     }
@@ -1364,7 +1364,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             }
 
             _console.SdkLog(command, $"[Docker SDK] Container finished. Exit code: {exitCode}", RankInfo);
-            outcome?.RecordExit(exitCode);
+            outcome?.RecordExit(exitCode, resourceProfile is { OomReported: true } ? createParams.HostConfig?.Memory ?? 0 : null);
             return (exitCode == 0, result.output);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

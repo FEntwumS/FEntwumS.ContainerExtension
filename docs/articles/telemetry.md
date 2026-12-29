@@ -104,11 +104,11 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 ### Container Runs Out of Memory
 
-**Symptoms**: Container killed with exit code 137 (OOM killer).
+**Symptoms**: Container killed with exit code 137 (OOM killer). When the engine reports the cause, the line with the exit code says that a process of the run was killed for lack of memory and names the **Memory Limit** in force.
 
 **Solutions**:
 
-1. Increase **Memory Limit** in settings
+1. Increase **Memory Limit** in settings, if one is set
 2. Check Docker Desktop's resource allocation
 3. Close other memory-intensive applications
 
