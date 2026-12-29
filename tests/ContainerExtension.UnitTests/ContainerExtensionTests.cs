@@ -2546,11 +2546,11 @@ public sealed class ContainerExtensionTests : IDisposable
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com");
+        Func<HttpRequestMessage> createRequest = () => new HttpRequestMessage(HttpMethod.Get, "https://api.github.com");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
-            var task = (Task<HttpResponseMessage>)method.Invoke(null, new object[] { req, cts.Token })!;
+            var task = (Task<HttpResponseMessage>)method.Invoke(null, new object[] { createRequest, cts.Token })!;
             await task;
         });
     }
