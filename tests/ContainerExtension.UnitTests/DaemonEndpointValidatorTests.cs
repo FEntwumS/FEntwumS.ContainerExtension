@@ -62,28 +62,143 @@ public sealed class DaemonEndpointValidatorTests
 
     [Theory]
     [InlineData(false, "")]
-    [InlineData(true, "stopped engine")]
-    public async Task ProbeUnixSocketAsync_NamesAnEngineOnlyWhenItLeftATrace(bool leftItsSocket, string runtime)
+    [InlineData(true, "orbstack")]
+    public async Task ProbeUnixSockets_NamesAnEngineOnlyWhenItLeftATrace(bool leftItsSocket, string runtime)
     {
-        if (OperatingSystem.IsWindows())
+        using var engines = new EngineFolders();
+        if (leftItsSocket)
         {
-            return; // POSIX-only: the probe looks for Unix domain sockets
+            engines.LeaveBehind(".orbstack/run/docker.sock");
         }
-        var socket = Path.Combine(Path.GetTempPath(), $"probe-{Guid.NewGuid():N}.sock");
-        try
+
+        Assert.Equal(runtime, (await engines.ProbeAsync()).Runtime);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnixSocketCandidates_EndWithTheSocketsOfRancherDesktopAndAPodmanMachineOnMacOs(bool linux)
+    {
+        string InHome(string path) => Path.Combine("/home/dev", path);
+        string[] onLinux = linux ? [InHome(".docker/desktop/docker.sock"), "/run/user/1000/docker.sock"] : [];
+        string[] onMacOs = linux ? [] : [Path.Combine(Path.GetTempPath(), "podman/podman-machine-default-api.sock")];
+
+        var paths = DaemonEndpointValidator.UnixSocketCandidates("/home/dev", "1000", linux).Select(c => c.path);
+
+        Assert.Equal(
+            [
+                "/var/run/docker.sock", InHome(".docker/run/docker.sock"), .. onLinux, "/run/user/1000/podman/podman.sock",
+                InHome(".colima/default/docker.sock"), InHome(".local/share/containers/podman/machine/podman.sock"),
+                InHome(".orbstack/run/docker.sock"), InHome(".rd/docker.sock"), .. onMacOs,
+            ], paths);
+    }
+
+    [Theory]
+    [InlineData(".rd/docker.sock", "rancher desktop")]
+    [InlineData(PodmanMachineSocket, "podman")]
+    public async Task ProbeUnixSockets_FindsTheSocketOfRancherDesktopAndOfAPodmanMachine(string socket, string runtime)
+    {
+        using var engines = new EngineFolders();
+        // Left behind by an engine that does not run, which only counts when no engine does.
+        engines.LeaveBehind(".orbstack/run/docker.sock");
+        engines.Serve(socket);
+
+        Assert.Equal((engines.PathOf(socket), runtime), await engines.ProbeAsync());
+    }
+
+    [Theory]
+    [InlineData(".rd/docker.sock")]
+    [InlineData(PodmanMachineSocket)]
+    public async Task ProbeUnixSockets_LeavesOutTheSocketOfAnotherUser(string socket)
+    {
+        using var engines = new EngineFolders();
+        engines.LeaveBehind(".colima/default/docker.sock");
+        engines.Serve(socket);
+
+        var (path, _) = await engines.ProbeAsync(uid: "4294967294");
+
+        // Neither socket belongs to that user, so what is left is the folder of an engine, searched backwards as well.
+        Assert.Equal(engines.PathOf(".colima/default/docker.sock"), path);
+    }
+
+    // Without a running engine, the socket or else the folder of a stopped one names the engine to start.
+    [Theory]
+    [InlineData(".orbstack/run/docker.sock", "orbstack")]
+    [InlineData(".colima/default/docker.sock", "colima")]
+    [InlineData(".docker/run/docker.sock", "docker (user)")]
+    public async Task ProbeUnixSockets_WithoutARunningEngine_NamesTheOneItNamedBefore(string socket, string runtime)
+    {
+        using var engines = new EngineFolders();
+        engines.LeaveBehind(".rd/docker.sock");
+        engines.LeaveBehind(PodmanMachineSocket);
+        engines.LeaveBehind(socket);
+
+        Assert.Equal((engines.PathOf(socket), runtime), await engines.ProbeAsync());
+
+        File.Delete(engines.PathOf(".rd/docker.sock"));
+        File.Delete(engines.PathOf(PodmanMachineSocket));
+        File.Delete(engines.PathOf(socket));
+        Assert.Equal((engines.PathOf(socket), runtime), await engines.ProbeAsync());
+    }
+
+    [Fact]
+    public async Task ProbeUnixSockets_WithRancherDesktopAloneButStopped_NamesIt()
+    {
+        using var engines = new EngineFolders();
+        engines.LeaveBehind(".rd/docker.sock");
+
+        Assert.Equal((engines.PathOf(".rd/docker.sock"), "rancher desktop"), await engines.ProbeAsync());
+    }
+
+    private const string PodmanMachineSocket = "tmp/podman/podman-machine-default-api.sock";
+
+    /// <summary>A home folder of its own with the sockets of engines in it, and the probe over them alone.</summary>
+    private sealed class EngineFolders : IDisposable
+    {
+        // Short, since the path of a socket is limited to 104 characters on macOS.
+        private readonly string _home = Directory.CreateTempSubdirectory("eng-").FullName;
+        private readonly List<Socket> _served = [];
+
+        public EngineFolders()
         {
-            if (leftItsSocket)
-            {
-                await File.WriteAllTextAsync(socket, "", TestContext.Current.CancellationToken);
-            }
-
-            var probed = await DaemonEndpointValidator.ProbeUnixSocketAsync([(socket, "stopped engine")], TestContext.Current.CancellationToken);
-
-            Assert.Equal(runtime, probed.runtime);
+            if (OperatingSystem.IsWindows())
+                Assert.Skip("The probe runs for Unix domain sockets.");
         }
-        finally
+
+        public string PathOf(string socket) => Path.Combine(_home, socket);
+
+        public void LeaveBehind(string socket)
         {
-            File.Delete(socket);
+            Directory.CreateDirectory(Path.GetDirectoryName(PathOf(socket))!);
+            File.WriteAllText(PathOf(socket), "");
+        }
+
+        public void Serve(string socket)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PathOf(socket))!);
+            var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            _served.Add(listener);
+            listener.Bind(new UnixDomainSocketEndPoint(PathOf(socket)));
+            listener.Listen(4);
+        }
+
+        public async Task<(string Path, string Runtime)> ProbeAsync(string? uid = null)
+        {
+            var owner = uid ?? await DaemonEndpointValidator.GetUnixFileOwnerAsync(_home, TestContext.Current.CancellationToken) ?? "";
+            // The machine's own engines stay out: every socket outside the folder, and that of the Podman machine is
+            // looked for in it.
+            var candidates = DaemonEndpointValidator.UnixSocketCandidates(_home, owner, linux: false)
+                .Select(c => c.path.EndsWith("podman-machine-default-api.sock", StringComparison.Ordinal) ? (PathOf(PodmanMachineSocket), c.name, c.late) : c)
+                .Where(c => c.Item1.StartsWith(_home, StringComparison.Ordinal))
+                .ToList();
+            var (uri, runtime) = await DaemonEndpointValidator.ProbeUnixSocketsAsync(candidates, _home, owner, TestContext.Current.CancellationToken);
+            return (uri.LocalPath, runtime);
+        }
+
+        public void Dispose()
+        {
+            _served.ForEach(listener => listener.Dispose());
+            Directory.Delete(_home, true);
         }
     }
 

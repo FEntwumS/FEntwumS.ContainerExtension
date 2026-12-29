@@ -73,7 +73,15 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
    # Or check Colima
    ls -la ~/.colima/default/docker.sock
+
+   # Or check Rancher Desktop without administrative access
+   ls -la ~/.rd/docker.sock
+
+   # Or check a Podman machine on macOS without podman-mac-helper
+   ls -la "$TMPDIR/podman/podman-machine-default-api.sock"
    ```
+
+   The last two are found by the extension as well, which has not been tried with a real Rancher Desktop or Podman machine.
 
 3. If using a custom socket, set it in the **Custom Daemon Socket** setting (e.g., `unix:///path/to/docker.sock`)
 
