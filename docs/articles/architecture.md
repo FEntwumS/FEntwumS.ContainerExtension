@@ -64,7 +64,7 @@ graph TD
 | `Services/Docker/DaemonEndpointValidator` | Probes the Unix sockets and checks their ownership, classifies the process behind a Windows named pipe, and resolves the uid/gid for `--user` |
 | `Services/Docker/DockerConnectionProvider` | Daemon connection health, runtime detection and system-info caching |
 | `Services/Docker/DockerContainerManager` | Container list, logs, metrics, stop, start, restart and remove for the dashboard |
-| `Services/Docker/DockerImageManager` | Image list, pull of all images, prune, disk usage and removal for the dashboard |
+| `Services/Docker/DockerImageManager` | Image list, update of the tools' images, disk usage and removal for the dashboard |
 | `Services/Docker/DockerCommandBuilder` | Host-to-container path mapping, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |

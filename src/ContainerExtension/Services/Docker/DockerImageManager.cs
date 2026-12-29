@@ -1,26 +1,18 @@
-using System.Collections.Frozen;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 
 namespace ContainerExtension.Services.Docker;
 
 /// <summary>
-/// Lists the images of the engine for the dashboard, and updates, removes and prunes them.
+/// Lists the images of the engine for the dashboard, and updates and removes them.
 /// </summary>
 public sealed class DockerImageManager : IDisposable
 {
     private static readonly System.Diagnostics.ActivitySource ImageActivitySource = new("OneWare.ContainerExtension.Image");
-    private static readonly SemaphoreSlim PruneSemaphore = new(1, 1);
-    private static readonly FrozenDictionary<string, IDictionary<string, bool>> DanglingFilters =
-        new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
-        {
-            { "dangling", new Dictionary<string, bool>(StringComparer.Ordinal) { { "true", true } }.ToFrozenDictionary(StringComparer.Ordinal) }
-        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly DockerClient _client;
     private readonly SemaphoreSlim _listImagesSemaphore = new(1, 1);
 
-    // The prune semaphore is static (process-lifetime); only the per-instance gate is owned here.
     public void Dispose() => _listImagesSemaphore.Dispose();
 
     public DockerImageManager(DockerClient client)
@@ -225,33 +217,6 @@ public sealed class DockerImageManager : IDisposable
             InvalidateCache();
         }
         return (images.Count - failed.Count, failed);
-    }
-
-    public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)
-    {
-        await PruneSemaphore.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            var response = await _client.Images.PruneImagesAsync(
-              new ImagesPruneParameters { Filters = DanglingFilters }, ct).ConfigureAwait(false);
-
-            InvalidateCache();
-            return response.ImagesDeleted?.Count ?? 0;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            ContainerTelemetry.TrackError("DockerImageManager", "Dangling image prune failed", ex);
-            return 0;
-        }
-        finally
-        {
-            PruneSemaphore.Release();
-        }
     }
 
     /// <summary>
