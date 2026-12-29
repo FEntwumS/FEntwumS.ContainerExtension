@@ -265,14 +265,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     // A command of the container runtime for the terminal, at the configured path and for the engine that the next run
     // uses, also right after a change of the socket. Left to itself, the runtime follows its context or DOCKER_HOST,
-    // which can name another engine.
+    // which can name another engine; so it does where it takes no option for the address.
     internal async Task<string> RuntimeCommandAsync(CommandShell shell, string[] arguments, CancellationToken ct)
     {
         await EnsureConnectedAsync(ct).ConfigureAwait(false);
-        string[] engine = _daemonUri is { } daemon && Services.Docker.DockerConnectionFactory.HostOption(daemon) is { } address
-            ? ["--host", address]
-            : [];
-        return DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, [.. engine, .. arguments]);
+        var runtime = GetRuntimePath();
+        string[] engine = _daemonUri is { } daemon ? Services.Docker.DockerConnectionFactory.EngineOption(runtime, daemon) : [];
+        return DockerRunCommandFormatter.RuntimeCommand(runtime, shell, [.. engine, .. arguments]);
     }
 
     // The pull behind a button of the dashboard, for the platform a run asks for. It goes through the runtime and not
