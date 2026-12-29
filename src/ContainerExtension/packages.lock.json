@@ -13,9 +13,9 @@
       },
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.359, )",
-        "resolved": "3.0.359",
-        "contentHash": "CBaezvN539ze4Sdr357ulqInzj5KpEWLNNDy+OGwLFPD64MWzG0cxylnuHteoTyFZd/97d8o8NB7qsxIfJL6TA=="
+        "requested": "[3.0.366, )",
+        "resolved": "3.0.366",
+        "contentHash": "PpIuZApgYT+mGQAiRukt28OVAP2SYwUNmSezlBqPCXNBdwmdg8FiFVuZPSN0XQN1+bACD+lP6eGDO1gUDuyUjg=="
       },
       "Microsoft.CodeAnalysis.NetAnalyzers": {
         "type": "Direct",

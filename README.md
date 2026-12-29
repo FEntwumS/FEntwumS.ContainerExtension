@@ -10,7 +10,8 @@ of the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (GHDL, Yo
 Verilator, SymbiYosys) inside Docker or Podman containers without changing the user's workflow.
 It implements OneWare Studio's tool-execution strategy interface, mounts the project into a container,
 runs the tool there with its path arguments mapped into the container, and streams the output back to
-the IDE, so a build behaves identically across machines without a toolchain installed on the host.
+the IDE. No toolchain has to be installed on the host: the tools run in a container whose image fixes their
+versions.
 
 Developed as part of the Master's thesis *Design and Implementation of a Modular Architecture for the
 Transparent Integration of Containerized Execution Environments for Heterogeneous Open-Source Binaries in
@@ -107,8 +108,8 @@ flowchart TD
   library names are handled. This behavior is pinned by an adversarial path-containment test corpus
   that runs in CI.
 - A mount deny list rejects binds of critical host paths (`/etc`, `/proc`, `/sys`, `/run`, the Docker
-  socket, …); on Linux a project on a removable drive under `/run/media/`, where udisks2 mounts it, may
-  be bound.
+  socket, …) and of folders that contain one, such as `/usr`; on Linux a project on a removable drive
+  under `/run/media/`, where udisks2 mounts it, may be bound.
 - The registry client uses HTTPS, and plain HTTP only for a registry named as `localhost` or a loopback
   address; it scopes forwarded credentials to the matching host and rejects any other host name that
   resolves to a loopback or internal address (SSRF defense).
@@ -122,8 +123,9 @@ flowchart TD
 | Runtime | Endpoint | Notes |
 | --- | --- | --- |
 | Docker | `/var/run/docker.sock`, `~/.docker/run/docker.sock`; on Linux also `~/.docker/desktop/docker.sock` (Docker Desktop) and `/run/user/{uid}/docker.sock` (rootless) | Probed first |
-| Podman | `/run/user/{uid}/podman/podman.sock`, podman-machine | Rootless |
+| Podman | `/run/user/{uid}/podman/podman.sock`, podman-machine; on macOS also `$TMPDIR/podman/podman-machine-default-api.sock`, where the default machine listens without `podman-mac-helper` | Rootless. The socket under `$TMPDIR` is probed last and has not been tried with a real Podman machine |
 | OrbStack / Colima | per-runtime sockets | Probed via a priority list |
+| Rancher Desktop | `~/.rd/docker.sock`, its socket without administrative access | Probed after the others above; not tried with a real Rancher Desktop |
 | Custom | `Custom Daemon Socket` setting | Overrides probing |
 
 On Windows the daemon is reached over the named pipe; the connection path is validated before use.
@@ -159,7 +161,7 @@ a complete site with the API reference.
 
 ## Citation
 
-If you use this software, cite it via [CITATION.cff](CITATION.cff). Its releases are archived at Zenodo under
+If you use this software, cite it via [CITATION.cff](CITATION.cff). Selected releases are archived at Zenodo under
 [https://doi.org/10.5281/zenodo.25451628](https://doi.org/10.5281/zenodo.25451628), a DOI that resolves to the newest
 version.
 

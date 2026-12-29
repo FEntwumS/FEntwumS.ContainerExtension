@@ -2,10 +2,10 @@ namespace ContainerExtension.Services.Docker;
 
 /// <summary>
 /// Validates and canonicalizes Docker bind mounts before they reach the daemon. Rewrites each host
-/// path to its symlink-resolved canonical form and blocks mounts of (or under) critical host
-/// directories, as well as mappings onto sensitive container paths. This is a security gate: a bind
-/// that survives <see cref="ValidateBinds"/> has been proven not to touch a blocked location by either
-/// its raw or its canonical form.
+/// path to its symlink-resolved canonical form and blocks mounts of a critical host path, of a folder below
+/// one and of a folder that contains one, as well as mappings onto sensitive container paths. This is a security
+/// gate: a bind that survives <see cref="ValidateBinds"/> has been proven not to touch a blocked location by
+/// either its raw or its canonical form.
 /// </summary>
 internal static class BindValidator
 {
@@ -82,15 +82,10 @@ internal static class BindValidator
                         continue;
                     }
 
-                    if (string.Equals(fullPath, blocked, StringComparison.OrdinalIgnoreCase))
+                    if (IsAtOrBelow(fullPath, blocked) || IsAtOrBelow(blocked, fullPath))
                     {
-                        throw new DockerExecutionException($"Mounting critical host path '{hostPath}' is blocked for security reasons.");
-                    }
-
-                    if (fullPath.StartsWith(blocked + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                        fullPath.StartsWith(blocked + "/", StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new DockerExecutionException($"Mounting paths under critical host directory '{blocked}' is blocked for security reasons.");
+                        throw new DockerExecutionException(
+                            $"Mounting '{hostPath}' is blocked for security reasons: it is, contains or lies below the critical host path '{blocked}'.");
                     }
                 }
 
@@ -109,9 +104,17 @@ internal static class BindValidator
         }
     }
 
+    // Without case on every host: a folder that differs from a blocked one in case alone is refused as well.
+    private static bool IsAtOrBelow(string path, string folder)
+    {
+        folder = Path.TrimEndingDirectorySeparator(folder);
+        return string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
-    /// The host folders no bind may name or lie below. A project root that contains one of them is refused as
-    /// a mount as well (see <see cref="DockerCommandBuilder.ResolveMount"/>).
+    /// The host folders no bind may name, contain or lie below. A project root that contains one of them is not
+    /// mounted either; the run then mounts its working directory alone (see <see cref="DockerCommandBuilder.ResolveMount"/>).
     /// </summary>
     internal static string[] BlockedHostPaths()
     {

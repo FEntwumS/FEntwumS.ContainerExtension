@@ -6,6 +6,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.10] - 2026-12-29
+
+Fixes faults of tool runs, of image pulls and of the Container Dashboard, such as a simulation with Verilator that did not start, a call of GHDL that counted as successful without being run, a changed Custom Daemon Socket that applied only after a restart, and an update of the toolchain that removed images of other projects. A run whose `.env` file or working directory leads out of its project now fails with an error that names it. The toolchain image is built from OSS CAD Suite 2026-12-29 with the current packages of Ubuntu; an image that is already there stays as it is until it is built again with Build Local Image. OneWare Studio 1.0.45 or later is still required.
+
+### Changed
+
+- The toolchain image is built from the OSS CAD Suite release 2026-12-29, which Build Local Image offers as `Pinned 2026-12-29 (recommended)`, instead of 2026-12-21; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image takes 3.59 GB. Small designs were built with it for iCE40, ECP5, Gowin and GateMate, simulated with Icarus Verilog, Verilator and GHDL, and proven with SymbiYosys.
+- A build of the toolchain image with a new pin installs the packages of Ubuntu again. Previously, a machine that had built the image before took them from the build cache in their old state.
+- The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
+- The working directory of a run follows the same rule: with symbolic links resolved, it lies inside the project folder it is named in. Otherwise the run fails with an error that names both.
+- The bind check refuses a folder that contains a critical host path as well, such as `/`, `/usr` or `/var`, or on a Mac the home folder when `/var/run/docker.sock` leads into it. Such a folder was never mounted as a project; now a run fails too when its working directory is one.
+- The quick action **Update All Images** is called **Update Tool Images** and pulls the images that the tools of OneWare Studio run in, each for the platform it has, after it has listed them and you have confirmed. Previously, it pulled every tagged image of the machine again, those of other programs included, for the platform of the setting **Image Platform**, and asked nobody.
+- The release package contains the license texts of the libraries it ships, Docker.DotNet and Newtonsoft.Json, in the folder `licenses`. The build takes them from the packages of the libraries and fails when one has none.
+- CI builds the final stage of the toolchain image without the build cache, so every run installs and scans the packages that Ubuntu serves at that time. Previously, the stage came from the cache while its lines stayed the same, and the scan reported vulnerabilities whose fix was already published.
+- The build-time analyzer Meziantou.Analyzer is updated from 3.0.359 to 3.0.366. It does not ship with the extension.
+
+### Fixed
+
+- With a rootless engine, such as rootless Podman, a tool can write into the project from the first run on. Previously, until the Container Dashboard had been opened, a run used the user and group IDs of the host, and a rootless engine does not let a container with those IDs write there. A **CPU Cores Limit** above the number of processors the engine has is now also lowered to that number from the first run on.
+- `ghdl -m`, `-e` and `-r` always run and report GHDL's own output and exit code, as a native run does. Previously, a call whose library held no unit yet was not run at all and counted as successful. A project whose `GHDL_Libraries` names a library without any source file can therefore stop at that library now; take it off the list.
+- A pull for the platform of the setting **Image Platform** that the registry refuses is tried again without a platform, whichever way the daemon reports the refusal. Previously, a refusal inside an answer that had already begun ended the pull. An error line now names the platform and the reason.
+- When a pull under the policy `always` fails and an older image is there, an error line names the reason and the local image that the run uses. Previously, only the log level `Verbose` showed a failed pull, and not every one.
+- A changed **Custom Daemon Socket** applies to the next run, to the next command that the Container Dashboard runs in the terminal and to its next refresh. Previously, it applied after a restart of OneWare Studio alone. When nothing answers at the new address, the run fails and does not go to the engine used before.
+- The commands that the Container Dashboard runs in the terminal, such as **Pull Image**, **Build Local Image** and **Prune System**, go to the engine that the runs use, and a pull asks for the platform of the setting **Image Platform**. Podman takes no named pipe, so on Windows its commands stay with its default connection. Previously, the CLI chose the engine by its own context, so an image could be pulled or built where no run found it, and a pull took the platform of the machine.
+- The Execution History records the digest by which the registry of the image knows it, so the reference that **Pin** copies can be pulled on every machine. Previously, it recorded the ID of the image on this machine, which in Docker's classic image store is not the digest at the registry. An image without such a digest is recorded with `local:` before its ID. Its entries have no **Pin** anymore, nor have those of the locally built toolchain image and of runs on the host. Docker's containerd image store gives an image built on this machine a digest as well, so there such an image keeps a **Pin** that no registry knows.
+- **Pin** on a run whose image was already named with a digest copies a reference with one digest. Previously, it added a second one, which makes no valid reference.
+- When the `.env` file of the working directory cannot be read, an error line names the file and says that the run goes on without its variables. Previously, only the error log did.
+- When no container engine is found on Linux or macOS, the Container Dashboard and the notification at the start say so. Previously, the dashboard named Docker as installed but not running. Both also say that a tool that runs in a container fails until an engine answers, or that tools run on this machine when **Allow Native Fallback** is on.
+- The hint of the setting **Container Runtime Path** says that an empty field means `docker` from the `PATH`. Previously, it promised to find Podman as well.
+- A simulation with Verilator starts in the container. Previously, the container got the file name of the built model alone, `simulation`, and did not find it. A program that lies in the project is now started from there, unless it is named like a tool.
+- A container engine that takes a request and does not answer it, or that stops while a tool runs, is named in the error of the run. Previously, the first was reported as a cancellation without an error, the second as a `NullReferenceException` or "The requested failed, see inner exception for details."
+- A run that has to pull its image first says so in the output window when the pull starts and when it has ended, at every log level. Previously, only the level `Verbose` showed it, and the run looked as if the tool hung. When the Execution Timeout ends a pull, the error names the pull.
+- When the engine reports that a process of a run was killed for lack of memory, the line with the exit code says so and names the Memory Limit in force. Previously, it was "exited with code 137" alone.
+- Rancher Desktop without administrative access (`~/.rd/docker.sock`) and a Podman machine on macOS without `podman-mac-helper` are found without a **Custom Daemon Socket**. They are looked for last, so another engine found before is still the one used. When `/var/run/docker.sock` leads to Rancher Desktop, the dashboard names it. Previously, it named Docker and offered to open Docker Desktop. This has not been tried with a real Rancher Desktop or Podman machine.
+- **Pull Image**, **Check for Updates & Pull** and **Build Local Image** have 3 hours to finish. Previously, a pull was interrupted after 5 minutes and a build after 20, which is too short for a slow connection.
+- The Container Dashboard says how a pull with **Pull Image** and a build with **Build Local Image** have ended: that they are complete, that they timed out or which exit code they had. Previously, the line "Pulling ..." disappeared after 6 seconds, and only a build with **Build & Set Default** named its failure.
+- OneWare Studio stays responsive while the log window of a container is open. Previously, the window set its whole text again several times a second, so from some hundred lines on the interface stuttered, and with a tool that prints a lot it stopped answering.
+- The log window follows new lines only while its end is in view. Previously, new lines took a reader who had scrolled up back to the end.
+- The Container Dashboard puts the focus into its search box when it opens, and not later. Previously, it did so once the registry of the default image had answered, up to 15 seconds later, so what was typed in the editor went into the search box. Until then, it did not refresh itself either.
+- A changed **Dashboard Refresh** applies as soon as the settings are saved in the dashboard. Previously, it applied only when the dashboard was opened again.
+- **Check for Updates & Pull** removes only the image that its pull replaces, and keeps it when it has another tag, a container or no digest of its registry, which an image built on this machine lacks in Docker's classic image store. Previously, it removed every image from the engine that had neither a tag nor a container, those of other projects included.
+
+### Documentation
+
+- The README says that the image fixes the versions of the tools, instead of promising identical behavior on every machine.
+- The limitations guide and the troubleshooting guide say that a run does not use the login of `docker login`, and how to pull an image of a private registry before the run. Previously, they said that such a pull works.
+- The contributing guide names every `hdlc/*` image of the container tests that is published for `linux/amd64` alone.
+- The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
+- The configuration guide says which program of a project a run starts from the project, that the pull of an image counts towards the Execution Timeout, and that the output window announces such a pull at every log level. The troubleshooting of the telemetry guide and the engine table of the README name the two new sockets.
+- The getting-started guide says that the dashboard reports the end of a build, and that a build or a pull is stopped after 3 hours.
+- `CITATION.cff` names only the DOI that leads to the newest version, and the README, the store readme and the start page of the documentation say that selected releases are archived at Zenodo. Previously, the file also named the DOI and the Software Heritage identifier of a single release, so the source archive of 1.2.9 carries those of 1.2.8.
+- The security policy says that a report is confirmed as soon as it has been read. Previously, it named a time of 48 hours.
+- The release flow of the contributing guide names the limitations guide, which lists program names compared with a release of the OSS CAD Suite, and the archive at Zenodo.
+
+### Tests
+
+- New tests cover the program of a project that a run starts, an engine that does not answer or stops, the notices about a pull, a run that is short of memory and the search for the two new sockets, against a stand-in for the engine.
+- New tests cover the report of a pull or a build, the text of the log window, the interval of the dashboard and the choice of the image that an update replaces. The windows themselves were checked with Avalonia's headless platform.
+- New tests cover the retries of the registry client: a registry that fails for the moment is asked again, at most twice and each time with the same request, and one that refuses is asked once.
+
 ## [1.2.9] - 2026-12-22
 
 Fixes faults of runs and of the Container Dashboard, such as an image without a tag that downloaded every tag of its repository, a path below a folder with an `=` in its name that no tool found, and an Execution History that stayed empty once its log was larger than 32 KiB. The toolchain image can be built on Apple Silicon again, takes 3.53 GB instead of 6.34 GB and is built from OSS CAD Suite 2026-12-21; an image that is already there stays as it is until it is built again with Build Local Image. The release also removes code that the extension did not use, updates the build-time analyzer Meziantou.Analyzer and brings the guides in line with the code. OneWare Studio 1.0.45 or later is still required.

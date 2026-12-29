@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <Version>1.2.9</Version>
+        <Version>1.2.10</Version>
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
@@ -52,6 +52,16 @@
     <ItemGroup>
         <TrimmerRootDescriptor Include="link.xml" />
     </ItemGroup>
+
+    <!-- The license text of every package whose library ships in the output, taken from that package. -->
+    <Target Name="CopyLicensesOfShippedPackages" AfterTargets="Build">
+        <ItemGroup>
+            <_ShippedLibrary Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != '' and '%(Extension)' == '.dll'" />
+            <_ShippedLicense Include="%(_ShippedLibrary.RootDir)%(_ShippedLibrary.Directory)../../LICENSE*" Package="%(_ShippedLibrary.NuGetPackageId)" />
+        </ItemGroup>
+        <Error Condition="'@(_ShippedLibrary->Count())' != '@(_ShippedLicense->Count())'" Text="Each shipped library needs one license file in its package. Libraries: @(_ShippedLibrary->'%(NuGetPackageId)'); licenses: @(_ShippedLicense->'%(Package)')." />
+        <Copy SourceFiles="@(_ShippedLicense)" DestinationFiles="@(_ShippedLicense->'$(OutDir)licenses/%(Package).txt')" />
+    </Target>
 
     <Target Name="GenerateCompatibilityFile" AfterTargets="Build">
         <Delete Files="$(OutDir)compatibility.txt" />

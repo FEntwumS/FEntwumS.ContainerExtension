@@ -13,6 +13,10 @@ public sealed class BindValidatorTests
     [InlineData("/etc")]
     [InlineData("/proc")]
     [InlineData("/sys")]
+    [InlineData("/etc/ssl")]
+    [InlineData("/")]
+    [InlineData("/usr")]
+    [InlineData("/var")]
     public void ValidateBinds_RejectsCriticalHostMounts(string hostPath)
     {
         if (OperatingSystem.IsWindows())
@@ -21,6 +25,23 @@ public sealed class BindValidatorTests
         }
         var binds = new List<string> { $"{hostPath}:/workspace:ro" };
         Assert.Throws<DockerExecutionException>(() => BindValidator.ValidateBinds(binds));
+    }
+
+    // The neighbours of the refused folders: one beside a blocked folder, one whose name only begins like it.
+    [Theory]
+    [InlineData("/usr/local/project")]
+    [InlineData("/etcetera/project")]
+    public void ValidateBinds_FolderBesideACriticalOne_IsAllowed(string hostPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The Unix list of blocked host paths does not apply on Windows.");
+        }
+        var binds = new List<string> { $"{hostPath}:/workspace" };
+
+        BindValidator.ValidateBinds(binds);
+
+        Assert.Equal($"{hostPath}:/workspace", Assert.Single(binds));
     }
 
     [Fact]

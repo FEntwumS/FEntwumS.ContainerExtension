@@ -69,7 +69,18 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     }
 
     internal DockerClient Client => _client!;
+
+    /// <summary>The container engine the connection leads to, or an empty string when none was found.</summary>
     public string DetectedRuntime => _detectedRuntime;
+
+    /// <summary>What to do while no engine answers, and what becomes of a run until then.</summary>
+    internal string UnreachableHint =>
+        (DetectedRuntime.Length == 0
+            ? "No container engine was found. Start or install one, such as Docker Desktop, OrbStack or Podman."
+            : $"The {DetectedRuntime} daemon does not answer. Start it.")
+        + (_settingsService.SafeGetSetting(ContainerExtensionModule.AllowNativeFallbackSetting, false)
+            ? " Until then, tools run on this machine where they are installed."
+            : " Until then, a tool that runs in a container fails.");
 
     private string _detectedRuntime = "";
     private readonly Task _initTask;
@@ -80,6 +91,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     // Whether a daemon answered the version request of the current connection. Written last when a connection is
     // adopted, so a reader that sees true sees the whole connection.
     private bool _daemonAnswered;
+    // The setting Custom Daemon Socket that the current connection was built from.
+    private string _socketSetting = "";
     // Serializes building the connection anew before a run.
     private readonly SemaphoreSlim _reconnectGate = new(1, 1);
     // Connections that a newer one replaced. A run in flight may still use one, so they live as long as the strategy.
@@ -126,6 +139,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         _connectionProvider = conn.ConnectionProvider;
         _imageManager = conn.ImageManager;
         _containerManager = conn.ContainerManager;
+        _socketSetting = conn.SocketSetting;
         if (_client == null) return;
         try
         {
@@ -145,13 +159,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
 
     // Before a run, a ping or a refresh of the dashboard: when the connection built at startup failed, or no daemon
     // answered its version request, build it anew, so that a daemon started after OneWare is reached without a
-    // restart, with the API version it speaks. A new connection replaces the current one only when it is better: a
-    // client where there was none, or one whose daemon answered.
+    // restart, with the API version it speaks. Such a connection replaces the current one only when it is better: a
+    // client where there was none, or one whose daemon answered. When the setting of the socket has changed, the
+    // connection to the new address replaces the current one in any case, so that no run goes to the old engine.
     internal async Task EnsureConnectedAsync(CancellationToken ct)
     {
         ThrowIfDisposed();
         await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        if (Volatile.Read(ref _daemonAnswered))
+        if (Volatile.Read(ref _daemonAnswered) && !SocketSettingChanged())
         {
             return;
         }
@@ -161,17 +176,14 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         await _reconnectGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _daemonAnswered))
+            var otherSocket = SocketSettingChanged();
+            if (Volatile.Read(ref _daemonAnswered) && !otherSocket)
             {
                 return;
             }
             var conn = await Services.Docker.DockerConnectionFactory.CreateAsync(_settingsService, token).ConfigureAwait(false);
-            if (conn.Client == null)
-            {
-                token.ThrowIfCancellationRequested();
-                return;
-            }
-            if ((_client != null && !conn.DaemonAnswered) || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            var better = conn.Client != null && (_client == null || conn.DaemonAnswered);
+            if (!(better || otherSocket) || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
             {
                 DisposeConnection(conn);
                 token.ThrowIfCancellationRequested();
@@ -185,16 +197,23 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
     }
 
-    // Makes a newly built connection the current one. The connection it replaces is kept, not disposed, since a run in
-    // flight may still use its client; teardown of tracked containers moves to the new client without reaping them.
+    private bool SocketSettingChanged() => !string.Equals(
+        Volatile.Read(ref _socketSetting), Services.Docker.DockerConnectionFactory.SocketSettingOf(_settingsService), StringComparison.Ordinal);
+
+    // Makes a newly built connection the current one, also one without a client, as after a failed start. The connection
+    // it replaces is kept, not disposed, since a run in flight may still use its client; the teardown on exit moves to
+    // the new client without reaping.
     private void ReplaceConnection(Services.Docker.DockerConnectionFactory.Connection conn)
     {
-        var client = conn.Client!;
-        ContainerRunner runner;
+        var client = conn.Client;
+        ContainerRunner? runner = null;
         try
         {
-            runner = new ContainerRunner(client, _settingsService, _console, conn.DaemonUri!);
-            ContainerReaper.HandOver(_client, client);
+            if (client != null)
+            {
+                runner = new ContainerRunner(client, _settingsService, _console, conn.DaemonUri!);
+                ContainerReaper.HandOver(_client, client);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -216,6 +235,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _replacedConnections.Enqueue(replaced);
         }
         Volatile.Write(ref _daemonAnswered, conn.DaemonAnswered);
+        Volatile.Write(ref _socketSetting, conn.SocketSetting);
     }
 
     private static void DisposeConnection(Services.Docker.DockerConnectionFactory.Connection conn)
@@ -242,6 +262,23 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         return p;
     }
+
+    // A command of the container runtime for the terminal, at the configured path and for the engine that the next run
+    // uses, also right after a change of the socket. Left to itself, the runtime follows its context or DOCKER_HOST,
+    // which can name another engine; so it does where it takes no option for the address.
+    internal async Task<string> RuntimeCommandAsync(CommandShell shell, string[] arguments, CancellationToken ct)
+    {
+        await EnsureConnectedAsync(ct).ConfigureAwait(false);
+        var runtime = GetRuntimePath();
+        string[] engine = _daemonUri is { } daemon ? Services.Docker.DockerConnectionFactory.EngineOption(runtime, daemon) : [];
+        return DockerRunCommandFormatter.RuntimeCommand(runtime, shell, [.. engine, .. arguments]);
+    }
+
+    // The pull behind a button of the dashboard, for the platform a run asks for. It goes through the runtime and not
+    // through the daemon's API, since only the runtime sends the login it has stored for a private registry.
+    internal string[] PullArguments(string image) => ImagePull.PlatformOf(_settingsService) is { } platform
+        ? ["pull", "--platform", platform, image]
+        : ["pull", image];
 
     public Dictionary<string, string> GetActiveSettingsSummary()
     {
@@ -291,26 +328,11 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             return;
         }
 
-        var platform = _settingsService.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
-        var pullParams = new ImagesCreateParameters { FromImage = ContainerRunner.PullReference(image) };
-        if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
-            pullParams.Platform = platform;
-
-        await Client.Images.CreateImageAsync(pullParams, null, EmptyProgress<JSONMessage>.Instance, ct).ConfigureAwait(false);
-
-        // The daemon streams registry pull failures as in-band JSON over an HTTP 200 response, so a
-        // failed pull surfaces here as success. Confirm the image actually materialized locally.
-        try
-        {
-            await Client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-        }
-        catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            throw new InvalidOperationException($"Failed to pull image '{image}': image not found on registry.", ex);
-        }
+        // Tried once: where the platform of the setting is refused, the run pulls without it and tells the user.
+        await ImagePull.PullAsync(Client, image, ImagePull.PlatformOf(_settingsService), null, ct).ConfigureAwait(false);
     }
 
-    // The template uses the system info a connection check last cached, as a run does. Before any has been
+    // The template uses the system info that a run or the Container Dashboard last read. Before any has been
     // read the runtime counts as rootful, so the template keeps the host uid:gid.
     public string GenerateDockerRunCommand()
         => Services.Docker.DockerRunCommandFormatter.Generate(
@@ -548,8 +570,13 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             ContainerTelemetry.TrackError("DockerExecutionStrategy", "A daemon connection was still being built when the strategy was disposed", null);
         }
 
-        // Reap this client's tracked containers and release the process-exit hooks it may own.
+        // Reap the tracked containers and release the process-exit hooks, before any client is disposed. The owner is
+        // a replaced client when the last connection has none.
         ContainerReaper.Disarm(_client);
+        foreach (var replaced in _replacedConnections)
+        {
+            ContainerReaper.Disarm(replaced.Client);
+        }
 
         _imageManager?.Dispose();
         _containerManager?.Dispose();
@@ -557,7 +584,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         _client?.Dispose();
         while (_replacedConnections.TryDequeue(out var replaced))
         {
-            ContainerReaper.Disarm(replaced.Client);
             DisposeConnection(replaced);
         }
         _reconnectGate.Dispose();
@@ -644,7 +670,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         return false;
     }
 
-    private static string ScrubUserPaths(string? input)
+    // What a line for the host shows of a message: a login in an address, the home folder and the account name masked.
+    internal static string ScrubUserPaths(string? input)
     {
         if (string.IsNullOrEmpty(input))
         {
@@ -694,124 +721,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         public int MaxEntries;
         public string? ErrorMessage;
     }
-
-    internal static bool IsTargetingEmptyGhdlLibrary(ToolCommand command)
-    {
-        var exe = command.Executable ?? command.ToolName ?? "";
-        if (!exe.Contains("ghdl", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (command.Arguments == null)
-        {
-            return false;
-        }
-
-        var args = command.Arguments.ToList();
-        bool isElabOrMakeOrRun = args.Any(a => a != null && (a.Equals("-m", StringComparison.Ordinal) || a.Equals("-e", StringComparison.Ordinal) || a.Equals("-r", StringComparison.Ordinal)));
-        if (!isElabOrMakeOrRun || Services.Docker.DockerCommandBuilder.GhdlReadsSourceFiles(args))
-        {
-            return false;
-        }
-
-        string? libraryName = null;
-        for (int i = 0; i < args.Count; i++)
-        {
-            var a = args[i];
-            if (a == null) continue;
-
-            if (a.StartsWith("--work=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("-work=", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = a.Split('=', 2);
-                if (parts.Length > 1)
-                {
-                    var val = parts[1].Replace('\\', '/').TrimEnd('/');
-                    libraryName = Path.GetFileName(val);
-                }
-                break;
-            }
-            if ((a.Equals("--work", StringComparison.OrdinalIgnoreCase) || a.Equals("-work", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Count)
-            {
-                var val = args[i + 1]?.Replace('\\', '/').TrimEnd('/');
-                if (val != null)
-                {
-                    libraryName = Path.GetFileName(val);
-                }
-                break;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(libraryName))
-        {
-            return false;
-        }
-
-        string? workdir = null;
-        for (int i = 0; i < args.Count; i++)
-        {
-            var a = args[i];
-            if (a == null) continue;
-
-            if (a.StartsWith("--workdir=", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = a.Split('=', 2);
-                if (parts.Length > 1)
-                {
-                    workdir = parts[1];
-                }
-                break;
-            }
-            if (a.Equals("-P", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
-            {
-                workdir = args[i + 1];
-                break;
-            }
-            if (a.StartsWith("-P", StringComparison.OrdinalIgnoreCase) && a.Length > 2)
-            {
-                workdir = a[2..];
-                break;
-            }
-        }
-
-        var baseDir = string.IsNullOrWhiteSpace(command.WorkingDirectory) ? Directory.GetCurrentDirectory() : command.WorkingDirectory;
-        var targetDir = baseDir;
-        if (!string.IsNullOrWhiteSpace(workdir))
-        {
-            targetDir = Path.IsPathRooted(workdir) ? workdir : Path.GetFullPath(Path.Combine(baseDir, workdir));
-        }
-
-        if (!Directory.Exists(targetDir))
-        {
-            return false;
-        }
-
-        try
-        {
-            var files = Directory.GetFiles(targetDir, $"{libraryName}-obj*.cf");
-            if (files.Length > 0)
-            {
-                bool allEmpty = true;
-                foreach (var file in files)
-                {
-                    var info = new FileInfo(file);
-                    if (info.Exists && info.Length > 4)
-                    {
-                        allEmpty = false;
-                        break;
-                    }
-                }
-                return allEmpty;
-            }
-        }
-        catch
-        {
-            // Fallback
-        }
-
-        return false;
-    }
-
 
     public async ValueTask<bool> PingAsync(CancellationToken ct = default)
     {
@@ -891,18 +800,43 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         await ImageManager.RemoveImageAsync(imageId, ct).ConfigureAwait(false);
     }
 
-    public async Task<(int pulled, int failed, IReadOnlyList<string> failedImages)> UpdateAllImagesAsync(Action<string>? progress = null, CancellationToken ct = default)
+    /// <summary>The images on this machine that the tools of OneWare run in, as far as a pull can renew them.</summary>
+    internal async Task<IReadOnlyList<(string Image, string? Platform)>> FindUpdatableImagesAsync(CancellationToken ct = default)
     {
-        ThrowIfDisposed();
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ImageManager.UpdateAllImagesAsync(progress, ct).ConfigureAwait(false);
+        // Read before the first await, on the thread of the caller: OneWare changes the list of tools on the UI thread.
+        var used = ImagesOfTheTools();
+        await EnsureConnectedAsync(ct).ConfigureAwait(false);
+        return await ImageManager.FindUpdatableAsync(used, ct).ConfigureAwait(false);
     }
 
-    public async Task<int> PruneDanglingImagesAsync(CancellationToken ct = default)
+    internal async Task<(int Pulled, IReadOnlyList<string> Failed)> UpdateImagesAsync(
+        IReadOnlyList<(string Image, string? Platform)> images, Action<string>? progress = null, CancellationToken ct = default)
     {
         ThrowIfDisposed();
         await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        return await ImageManager.PruneDanglingImagesAsync(ct).ConfigureAwait(false);
+        return await ImageManager.UpdateAsync(images, progress, ct).ConfigureAwait(false);
+    }
+
+    // The image that a run of each tool takes, and the default one. A tool whose plugin declares no valid image has
+    // none; its run says so.
+    private HashSet<string> ImagesOfTheTools()
+    {
+        var images = new HashSet<string>(StringComparer.Ordinal) { GetDefaultImage() };
+        if (_serviceProvider.GetService(typeof(IToolService)) is IToolService toolService)
+        {
+            foreach (var tool in toolService.GetAllTools())
+            {
+                try
+                {
+                    images.Add(ResolveImage(new ToolCommand { ToolName = tool.Key, CommandArguments = [] }).Image);
+                }
+                catch (DockerExecutionException)
+                {
+                    // Reported by the run of the tool.
+                }
+            }
+        }
+        return images;
     }
 
     public static (int imageCount, long totalSizeBytes, long reclaimableBytes) ComputeDiskUsage(IList<ImagesListResponse> images)
@@ -1058,7 +992,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
         else if (outcome.ExitCode is { } exitCode && exitCode != 0)
         {
-            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode));
+            HostFeedback.WriteError(RunReport.ExitedWith(command, exitCode, outcome.OutOfMemoryAt));
         }
         return (success && !verdict.Rejected && !status.Terminated, output);
     }
@@ -1163,12 +1097,6 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             return (false, string.Empty);
         }
 
-        if (IsTargetingEmptyGhdlLibrary(command))
-        {
-            _console.SdkLog(command, "[Docker SDK] Bypassing GHDL make/elaboration on empty library targeting to prevent compilation failures.", RankInfo);
-            return (true, string.Empty);
-        }
-
         var stopwatch = Stopwatch.StartNew();
         string image = ContainerExtensionModule.FallbackImage;
         string? imageDigest = null;
@@ -1178,6 +1106,8 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         long exitCode = -1;
         bool nativeFallbackUsed = false;
         bool wasCancelled = false;
+        // Whether the image is being pulled, so that a timeout can say so.
+        bool pulling = false;
         ContainerRunner.ResourceProfile? resourceProfile = null;
 
         var timeoutMinutes = _settingsService.SafeGetSetting<double>(ContainerExtensionModule.TimeoutSetting, 0);
@@ -1343,6 +1273,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 _console.SdkLog(command, $"[Docker SDK] Mounting the project root '{mount.RootFull}' read-only at /workspace; the tool starts in {mount.ContainerWorkingDir}{access}", RankInfo);
             }
 
+            // Only the engine knows whether it is rootless, which decides the user of the run, and how many processors it
+            // has. The run is built from the last answer; until there is one, the engine counts as rootful.
+            await ConnectionProvider.RefreshSystemInfoForRunAsync(ct).ConfigureAwait(false);
+
             if (!OperatingSystem.IsWindows())
             {
                 await Services.Docker.DaemonEndpointValidator.EnsureUnixIdsLoadedAsync(ct).ConfigureAwait(false);
@@ -1363,8 +1297,23 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             _console.SdkLog(command, $"[Docker SDK] Ensuring image '{image}' is available...", RankInfo);
             // One runner for the whole run, even if a connection built anew meanwhile replaces the current one.
             var runner = _runner!;
-            imageDigest = await runner.EnsureImageAsync(image, command, ct).ConfigureAwait(false);
-            _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest ?? "(none)"}", RankInfo);
+            // The first pull of an image can take many minutes, so a foreground run announces it at every log level.
+            var announced = false;
+            imageDigest = await runner.EnsureImageAsync(image, command, ct, imageIsHere =>
+            {
+                pulling = true;
+                announced = outcome != null && !imageIsHere;
+                if (announced)
+                {
+                    HostFeedback.WriteNotice(RunReport.PullStarts(command, image), Brushes.CornflowerBlue);
+                }
+            }).ConfigureAwait(false);
+            pulling = false;
+            if (announced)
+            {
+                HostFeedback.WriteNotice(RunReport.PullEnded(command, image), Brushes.CornflowerBlue);
+            }
+            _console.SdkLog(command, $"[Docker SDK] Image ready. Digest = {imageDigest}", RankInfo);
 
             // A pull can take long, and a writing run in the same project can replace a folder or a .git with a
             // symbolic link meanwhile; the binds are checked once more right before the container is created.
@@ -1409,17 +1358,17 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
             }
 
             _console.SdkLog(command, $"[Docker SDK] Container finished. Exit code: {exitCode}", RankInfo);
-            outcome?.RecordExit(exitCode);
+            outcome?.RecordExit(exitCode, resourceProfile is { OomReported: true } ? createParams.HostConfig?.Memory ?? 0 : null);
             return (exitCode == 0, result.output);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             wasCancelled = true;
             outcome?.RecordCancellation();
             // Timed out only when the timeout fired and the caller did not cancel, as for a cancelled container above.
             var timedOut = timeoutMinutes > 0 && timeoutCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested;
             errorMessage = timedOut
-              ? $"Execution timed out after {timeoutMinutes:N0} minute(s)."
+              ? $"Execution timed out after {timeoutMinutes:N0} minute(s){(pulling ? $", during the pull of '{image}', which counts towards the Execution Timeout" : "")}."
               : "Operation cancelled.";
             // ExecuteAsync reports a cancellation to the host; only a timeout needs a line saying why the run stopped.
             if (timedOut)
@@ -1428,8 +1377,12 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                 _console.SdkLog(command, $"[Docker SDK] {errorMessage}", RankInfo);
             return (false, "Cancelled");
         }
-        catch (Exception ex)
+        catch (Exception failure)
         {
+            // The client cancels a request that stays without an answer for too long, which is no cancellation of the run.
+            var ex = failure is OperationCanceledException
+                ? new DockerExecutionException("The container engine did not answer in time. Restart the engine if this happens again.", failure)
+                : failure;
             errorMessage = ScrubUserPaths(ex.Message);
             var namedPipe = _daemonUri?.Scheme.Equals("npipe", StringComparison.OrdinalIgnoreCase) == true;
             var err = ScrubUserPaths($"[Docker SDK Error] {ex.GetType().Name}: {ex.Message}") + FailureHints(ex, image, namedPipe);

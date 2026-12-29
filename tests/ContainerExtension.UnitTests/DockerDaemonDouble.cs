@@ -11,7 +11,8 @@ namespace ContainerExtension.UnitTests;
 /// <c>GET /_ping</c> with <c>OK</c> and any other request with 404, closes each connection after its answer and
 /// records the path of every request. With <see cref="OnImageInspect"/> set, it also answers the inspection of an
 /// image, as if the image were present, after running that action. <see cref="OnContainerCreate"/> lets a test hold
-/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once.
+/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once. With
+/// <see cref="SystemInfo"/> set, it answers <c>GET /info</c>.
 /// </summary>
 internal sealed class DockerDaemonDouble : IDisposable
 {
@@ -41,18 +42,63 @@ internal sealed class DockerDaemonDouble : IDisposable
     public Action? OnImageInspect { get; set; }
 
     /// <summary>
+    /// The images that are present, by the reference a request names, each with the platform it is for, such as
+    /// <c>linux/amd64</c>. The inspection of any other image follows <see cref="OnImageInspect"/>.
+    /// </summary>
+    public Dictionary<string, string> Images { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The digests of the image at registries, each behind its repository, which the inspection of
+    /// <see cref="OnImageInspect"/> reports; none for an image built here.
+    /// </summary>
+    public string[] RepoDigests { get; set; } = [];
+
+    /// <summary>
+    /// When set, answers a pull, given the path it asks for, with a status and a body. As at a daemon, a pull that the
+    /// registry refuses can also come back as 200 with the error in a line of the body. An <see cref="IOException"/> it
+    /// throws breaks the pull off. When null, a pull gets 404.
+    /// </summary>
+    public Func<string, (string Status, string Body)>? OnImagePull { get; set; }
+
+    /// <summary>
     /// When set, runs with the JSON body of a container creation before the answer to it, which stays 404 unless
     /// <see cref="RunsContainers"/> is set.
     /// </summary>
     public Action<string>? OnContainerCreate { get; set; }
 
     /// <summary>
-    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with 0 before the
-    /// answer to its start arrives, as with a tool that ends sooner than a request over a slow link takes. One created
-    /// with AutoRemove is gone then, as at a daemon, and any later request for it gets 404. Each has an anonymous volume,
-    /// as if its image declared one.
+    /// When true, the double creates and starts containers. Each prints <c>done</c> and has exited with
+    /// <see cref="ExitCode"/> before the answer to its start arrives, as with a tool that ends sooner than a request
+    /// over a slow link takes. One created with AutoRemove is gone then, as at a daemon, and any later request for it
+    /// gets 404. Each has an anonymous volume, as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
+
+    /// <summary>The exit code of every container that the double runs.</summary>
+    public int ExitCode { get; set; }
+
+    /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
+    public string? SystemInfo { get; set; }
+
+    /// <summary>When set, runs before the answer to <c>GET /info</c>, so that a test can hold that answer back.</summary>
+    public Action? OnSystemInfo { get; set; }
+
+    /// <summary>
+    /// When set, runs before the answer to the request that waits for a container to end. An <see cref="IOException"/>
+    /// it throws breaks that connection without an answer.
+    /// </summary>
+    public Action? OnContainerWait { get; set; }
+
+    /// <summary>
+    /// The body of the answer to the request that waits for a container to end; when null, it carries <see cref="ExitCode"/>.
+    /// </summary>
+    public string? WaitAnswer { get; set; }
+
+    /// <summary>
+    /// Whether the inspection of a container says that a process of it was killed for lack of memory; with null, the
+    /// inspection fails.
+    /// </summary>
+    public bool? OomKilled { get; set; } = false;
 
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
@@ -121,6 +167,10 @@ internal sealed class DockerDaemonDouble : IDisposable
                 {
                     onImageInspect?.Invoke();
                 }
+                if (path.EndsWith("/info", StringComparison.Ordinal))
+                {
+                    OnSystemInfo?.Invoke();
+                }
                 if (path.Contains("/containers/create", StringComparison.Ordinal))
                 {
                     OnContainerCreate?.Invoke(requestBody);
@@ -131,10 +181,17 @@ internal sealed class DockerDaemonDouble : IDisposable
                     await stream.FlushAsync(_stop.Token);
                     return;
                 }
-                var (status, body) = isImageInspect
-                    ? ("200 OK", "{\"Id\":\"sha256:0\"}")
+                var inspected = Images.Keys.FirstOrDefault(image => Uri.UnescapeDataString(path).EndsWith($"/images/{image}/json", StringComparison.Ordinal));
+                var (status, body) = inspected != null
+                    ? ("200 OK", ImageOf(Images[inspected]))
+                    : isImageInspect
+                    ? ("200 OK", $"{{\"Id\":\"sha256:0\",\"RepoDigests\":{System.Text.Json.JsonSerializer.Serialize(RepoDigests)}}}")
+                    : OnImagePull is { } onImagePull && path.Contains("/images/create", StringComparison.Ordinal)
+                    ? onImagePull(path)
                     : path.EndsWith("/version", StringComparison.Ordinal)
                     ? (_versionStatus, _apiVersion is null ? "{}" : $"{{\"ApiVersion\":\"{_apiVersion}\",\"Version\":\"27.0.0\"}}")
+                    : path.EndsWith("/info", StringComparison.Ordinal) && SystemInfo is { } info
+                    ? ("200 OK", info)
                     : path.EndsWith("/_ping", StringComparison.Ordinal)
                         ? ("200 OK", "OK")
                         : ("404 Not Found", "{\"message\":\"not served by the double\"}");
@@ -146,6 +203,12 @@ internal sealed class DockerDaemonDouble : IDisposable
                 // The client went away or the double stopped; there is nobody left to answer.
             }
         }
+    }
+
+    private static string ImageOf(string platform)
+    {
+        var parts = platform.Split('/');
+        return $"{{\"Id\":\"sha256:0\",\"Os\":\"{parts[0]}\",\"Architecture\":\"{parts[1]}\",\"Variant\":\"{parts.ElementAtOrDefault(2)}\"}}";
     }
 
     private static byte[] JsonAnswer(string status, string body) => Encoding.UTF8.GetBytes(
@@ -185,9 +248,12 @@ internal sealed class DockerDaemonDouble : IDisposable
             case "stop":
                 return JsonAnswer("204 No Content", "");
             case "wait":
-                return JsonAnswer("200 OK", "{\"StatusCode\":0}");
+                OnContainerWait?.Invoke();
+                return JsonAnswer("200 OK", WaitAnswer ?? $"{{\"StatusCode\":{ExitCode}}}");
             case "json":
-                return JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":false}}}}");
+                return OomKilled is { } oomKilled
+                    ? JsonAnswer("200 OK", $"{{\"Id\":\"{id}\",\"State\":{{\"Status\":\"exited\",\"OOMKilled\":{(oomKilled ? "true" : "false")}}}}}")
+                    : JsonAnswer("500 Internal Server Error", "{\"message\":\"no state\"}");
             case "DELETE":
                 Containers.TryRemove(id, out _);
                 if (path.Split('?')[^1].Split('&').Any(parameter => parameter is "v=1" or "v=true"))
@@ -235,9 +301,19 @@ internal sealed class DockerDaemonDouble : IDisposable
         return (string.Empty, string.Empty);
     }
 
-    public void Dispose()
+    /// <summary>Stops as a daemon does that ends: open connections break, and new ones are refused.</summary>
+    public void Stop()
     {
         _stop.Cancel();
+        RefuseConnections();
+    }
+
+    /// <summary>Refuses new connections, while the open ones still get their answer.</summary>
+    public void RefuseConnections() => _listener.Stop();
+
+    public void Dispose()
+    {
+        Stop();
         _listener.Dispose();
         try
         {

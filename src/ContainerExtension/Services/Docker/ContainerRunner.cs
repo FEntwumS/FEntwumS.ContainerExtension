@@ -44,151 +44,83 @@ internal sealed class ContainerRunner
         };
 
     /// <summary>
-    /// The reference to ask the daemon for when it pulls <paramref name="image"/>. A pull that names neither a tag nor
-    /// a digest downloads every tag of the repository, while a run of such a name takes <c>latest</c>; so the pull
-    /// names <c>latest</c> as well.
+    /// Makes sure that <paramref name="image"/> is on this machine, as the pull policy says, and returns what
+    /// <see cref="ImagePull.DigestOf"/> says of it. Calls <paramref name="pullStarts"/> right before a pull, with whether
+    /// the image is on this machine already.
     /// </summary>
-    internal static string PullReference(string image)
+    internal async Task<string> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct, Action<bool>? pullStarts = null)
     {
-        var hasTagOrDigest = image.Contains('@', StringComparison.Ordinal)
-            || image.IndexOf(':', image.LastIndexOf('/') + 1) >= 0;
-        return hasTagOrDigest ? image : image + ":latest";
-    }
-
-    internal async Task<string?> EnsureImageAsync(string image, ToolCommand command, CancellationToken ct)
-    {
-        string? imageDigest = null;
-        var platform = _settings.SafeGetSetting<string>(ContainerExtensionModule.PlatformSetting, "auto")?.Trim();
+        ImageInspectResponse? local = null;
         var pullPolicy = _settings.SafeGetSetting<string>(ContainerExtensionModule.PullPolicySetting, "if-not-present");
 
-        bool imageExistsLocally = false;
         try
         {
-            var inspectResponse = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-            imageDigest = inspectResponse.ID;
-            imageExistsLocally = true;
+            local = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
         }
         catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            imageExistsLocally = false;
+            // Not on this machine yet.
         }
 
-        bool shouldPull = ShouldPull(image, pullPolicy, imageExistsLocally);
-
-        if (!imageExistsLocally && ContainerExtensionModule.IsBuildOnlyImage(image))
+        if (local is null && ContainerExtensionModule.IsBuildOnlyImage(image))
         {
             throw new InvalidOperationException($"Image '{image}' not found locally; it is built, not pulled.");
         }
 
-        if (!imageExistsLocally && string.Equals(pullPolicy, "never", StringComparison.Ordinal))
+        if (local is null && string.Equals(pullPolicy, "never", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"Image '{image}' not found locally and pull policy is 'never'.");
         }
 
-        if (shouldPull)
+        if (local is null || ShouldPull(image, pullPolicy, imageExistsLocally: true))
         {
-            _console.SdkLog(command, string.Equals(pullPolicy, "always", StringComparison.Ordinal) && imageExistsLocally
+            _console.SdkLog(command, local != null
               ? $"[Docker SDK] Pull policy 'always' — refreshing '{image}'..."
               : $"[Docker SDK] Image '{image}' not found locally. Pulling...");
-
-            var pullParams = new ImagesCreateParameters { FromImage = PullReference(image) };
-            if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "auto", StringComparison.OrdinalIgnoreCase))
-            {
-                pullParams.Platform = platform;
-            }
-
-            // The daemon reports registry pull failures as in-band JSON error frames over an HTTP 200
-            // response. Capture the first one so the real reason survives to the post-pull check below;
-            // CreateImageAsync itself returns successfully even when the pull failed.
-            string? lastPullError = null;
-            var progressHandler = new Progress<JSONMessage>(msg =>
-            {
-                if (msg == null)
-                {
-                    return;
-                }
-                try
-                {
-                    if (msg.Error != null || !string.IsNullOrEmpty(msg.ErrorMessage))
-                    {
-                        Volatile.Write(ref lastPullError, msg.ErrorMessage ?? msg.Error?.Message);
-                    }
-
-                    var progressText = string.IsNullOrWhiteSpace(msg.ProgressMessage)
-                        ? msg.Status
-                        : $"{msg.Status} {msg.ProgressMessage}";
-
-                    if (!string.IsNullOrWhiteSpace(progressText))
-                    {
-                        _console.SdkLog(command, $"[Docker Pull] {progressText}");
-                    }
-                }
-                catch (Exception)
-                {
-                    // Keep the image pull task running through status formatting errors
-                }
-            });
+            pullStarts?.Invoke(local != null);
 
             try
             {
-                try
-                {
-                    await _client.Images.CreateImageAsync(pullParams, null, progressHandler, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && !string.IsNullOrWhiteSpace(pullParams.Platform))
-                {
-                    _console.SdkLog(command, $"[Docker Pull Warning] Pull failed with platform '{pullParams.Platform}': {ex.Message}. Falling back to default host architecture.");
-                    pullParams.Platform = null;
-                    await _client.Images.CreateImageAsync(pullParams, null, progressHandler, ct).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (imageExistsLocally)
-                {
-                    _console.SdkLog(command, $"[Docker Pull Warning] Pull failed for '{image}': {ex.Message}. Falling back to cached local version.");
-                }
-                else
-                {
-                    throw;
-                }
-            }
-
-            var capturedPullError = Volatile.Read(ref lastPullError);
-
-            // Confirm the image materialized locally. A NotFound here means the pull failed despite
-            // CreateImageAsync returning normally, unless a cached local copy is being relied upon.
-            try
-            {
-                var postPull = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
-                imageDigest = postPull.ID;
-            }
-            catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound && !imageExistsLocally)
-            {
-                throw new DockerExecutionException(
-                  $"Failed to pull image '{image}': {capturedPullError ?? "image not found on registry."}", ex);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                ContainerTelemetry.TrackError("DockerExecutionStrategy", $"Post-pull digest inspect failed for '{image}'", ex);
-            }
-
-            if (capturedPullError == null)
-            {
+                await PullAsync(image, command, ct).ConfigureAwait(false);
+                local = await _client.Images.InspectImageAsync(image, ct).ConfigureAwait(false);
                 _console.SdkLog(command, $"[Docker SDK] Pull complete for '{image}'.");
             }
+            catch (Exception ex) when (local != null && ex is not OperationCanceledException)
+            {
+                Warn(command, $"The pull of '{image}' failed ({ex.Message}). The run uses the local image {local.ID.ShortId()}, which can be older.");
+            }
         }
 
-        if (imageDigest != null)
-        {
-            var shortDigest = imageDigest.ShortId();
-            _console.SdkLog(command, $"[Docker SDK] Resolved digest: {shortDigest}...");
-        }
-
-        return imageDigest;
+        return ImagePull.DigestOf(image, local);
     }
 
-    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled);
+    // Pulls for the platform of the setting and, when that is refused, for the one the daemon chooses.
+    private async Task PullAsync(string image, ToolCommand command, CancellationToken ct)
+    {
+        void LogProgress(JSONMessage message)
+        {
+            var text = $"{message.Status} {message.ProgressMessage}".Trim();
+            if (text.Length > 0)
+            {
+                _console.SdkLog(command, $"[Docker Pull] {text}");
+            }
+        }
+
+        var platform = ImagePull.PlatformOf(_settings);
+        try
+        {
+            await ImagePull.PullAsync(_client, image, platform, LogProgress, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (platform != null && ex is not OperationCanceledException)
+        {
+            Warn(command, $"The pull of '{image}' for {platform} failed ({ex.Message}). It is tried again without a platform.");
+            await ImagePull.PullAsync(_client, image, null, LogProgress, ct).ConfigureAwait(false);
+        }
+    }
+
+    // OomKilled is also set on exit code 137 alone when the container cannot be inspected; OomReported only when the
+    // engine says that a process of the container was killed for lack of memory.
+    internal record ResourceProfile(long PeakMemoryBytes, double MaxCpuPercent, int SampleCount, bool OomKilled, bool OomReported = false);
 
     // Merge a late-arriving stats profile into whatever the run already captured. An earlier capture always
     // wins, so the OOM correction applied after container inspect is never overwritten by the stats sampler
@@ -208,7 +140,7 @@ internal sealed class ContainerRunner
 
         try
         {
-            var progress = new StatelessProgress<ContainerStatsResponse>(stats =>
+            var progress = new InlineProgress<ContainerStatsResponse>(stats =>
             {
                 if (stats.MemoryStats?.Usage > 0)
                 {
@@ -260,9 +192,22 @@ internal sealed class ContainerRunner
         return new ResourceProfile(Interlocked.Read(ref peakMemory), Math.Round(Volatile.Read(ref maxCpu), 1), sampleCount, false);
     }
 
-    private sealed class StatelessProgress<T>(Action<T> handler) : IProgress<T>
+    private const string NoExitCode = "The answer of the container engine ended before it said how the tool ended. Run the tool again.";
+    private const string EngineStopped = "The container engine stopped while the tool ran, so how the tool ended is unknown. Start the engine and run the tool again.";
+
+    private async Task<bool> EngineAnswersAsync(CancellationToken ct)
     {
-        public void Report(T value) => handler(value);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await _client.System.PingAsync(limit.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
     }
 
     internal async Task<(long exitCode, string output, bool wasCancelled, ResourceProfile? profile)> RunContainerAsync(
@@ -303,7 +248,7 @@ internal sealed class ContainerRunner
         var trackByName = !string.IsNullOrEmpty(containerName);
         if (trackByName)
         {
-            ContainerReaper.Track(containerName!, autoRemove);
+            ContainerReaper.Track(_client, containerName!, autoRemove);
         }
 
         string containerId;
@@ -320,7 +265,7 @@ internal sealed class ContainerRunner
             }
             throw;
         }
-        ContainerReaper.Track(containerId, autoRemove);
+        ContainerReaper.Track(_client, containerId, autoRemove);
         if (trackByName)
         {
             ContainerReaper.Untrack(containerName!);
@@ -478,13 +423,24 @@ internal sealed class ContainerRunner
             try
             {
                 var wait = await _client.Containers.WaitContainerAsync(containerId, ct).ConfigureAwait(false);
-                exitCode = wait.StatusCode;
+                // An engine that ends while the request waits can end its answer before anything stands in it.
+                exitCode = (wait ?? throw new IOException(NoExitCode)).StatusCode;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 Volatile.Write(ref wasCancelledFlag, 1);
                 // The strategy reports the cancellation to the host; this notice is a diagnostic, not output of the tool.
                 _console.SdkLog(command, "[Docker SDK] Container execution was cancelled.", RankInfo);
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or DockerApiException))
+            {
+                // The connection broke. Only when no engine answers any more is that known to be why.
+                if (await EngineAnswersAsync(ct).ConfigureAwait(false))
+                {
+                    throw;
+                }
+                ct.ThrowIfCancellationRequested();
+                throw new DockerExecutionException(EngineStopped, ex);
             }
 
             if (statsCts != null) await statsCts.CancelAsync().ConfigureAwait(false);
@@ -532,7 +488,7 @@ internal sealed class ContainerRunner
                 {
                     // Synthesize a minimal profile when OOM is detected but no stats sample was
                     // captured (very short-lived container), so the OOM condition is never dropped.
-                    profile = profile is null ? new ResourceProfile(0, 0, 0, true) : profile with { OomKilled = true };
+                    profile = (profile ?? new ResourceProfile(0, 0, 0, true)) with { OomKilled = true, OomReported = true };
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

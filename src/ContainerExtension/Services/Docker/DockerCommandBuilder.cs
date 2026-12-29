@@ -84,6 +84,33 @@ internal static class DockerCommandBuilder
         name.EndsWith(WritingToolSuffix, StringComparison.Ordinal) ||
         Array.Exists(WritingToolPrefixes, prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
+    /// <summary>
+    /// Where the container finds an executable that is a program of the project itself, such as the model that Verilator
+    /// built, or null for a tool of the image, which starts by its name there whatever folder of the host it lies in. A
+    /// file named like the tool or like any tool known here counts as a tool of the image, since a toolchain can lie
+    /// inside the project and its programs are built for the host.
+    /// </summary>
+    private static string? ProjectProgram(string executable, string? toolName, ContainerMount mount)
+    {
+        var name = ToolFileName(executable);
+        if (string.Equals(name, ToolFileName(toolName?.Trim() ?? ""), StringComparison.Ordinal) || ReadOnlyTools.Contains(name) || IsWritingTool(name)
+            || !Path.IsPathRooted(executable) || !File.Exists(executable))
+        {
+            return null;
+        }
+        try
+        {
+            // Resolved first, so that a link that leads out of the mounted folder is no program of the project.
+            var canonical = GetCanonicalPath(executable);
+            return IsAtOrBelow(canonical, mount.RootCanonical) ? MapPathToContainerInternal(canonical, mount) : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A path that cannot be resolved is not shown to stay inside.
+            return null;
+        }
+    }
+
     private static bool ToolRequiresWriteAccess(ToolCommand command)
     {
         // The tool's name in OneWare counts like the file name: OneWare runs the model that Verilator built, under the
@@ -341,7 +368,7 @@ internal static class DockerCommandBuilder
         // surface exists by construction, and keeps the containerized invocation faithful to the native
         // one. Per-token path mapping and the GHDL library remapping below are preserved; only the shell
         // reconstruction and its denylist quoting are removed.
-        var cmdTokens = new List<string>(1 + (command.Arguments?.Count ?? 0)) { executable };
+        var cmdTokens = new List<string>(1 + (command.Arguments?.Count ?? 0)) { ProjectProgram(rawExePath, command.ToolName, mount) ?? executable };
         if (command.Arguments != null && command.Arguments.Count > 0)
         {
             var argsList = command.Arguments.ToList();
@@ -556,7 +583,15 @@ internal static class DockerCommandBuilder
 
         // The .env file comes from the tool's working directory, as the configuration guide says, also when the
         // project root above it is the mounted folder.
-        var envVars = ParseEnvFile(workingDirFull);
+        List<string>? envVars = null;
+        try
+        {
+            envVars = ParseEnvFile(workingDirFull, mount.RootFull);
+        }
+        catch (IOException ex)
+        {
+            DockerToolConsole.Warn(command, $"{ex.Message} The run goes on without its variables.");
+        }
         var hostVars = command.EnvironmentVariables;
         var hostCount = hostVars?.Count ?? 0;
         var envCount = (envVars?.Count ?? 0) + hostCount + 1;
@@ -707,7 +742,7 @@ internal static class DockerCommandBuilder
     // Whether a GHDL call names source files and then, after -e or -r, the unit to build from them, as in
     // `ghdl --synth a.vhd b.vhd -e top` or `ghdl -c a.vhd -r top`. GHDL reads its command from the first argument, so
     // a call that begins with -e, -r or -m names units only.
-    internal static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
+    private static bool GhdlReadsSourceFiles(IReadOnlyList<string> arguments)
     {
         var command = arguments.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a));
         return command is not ("-m" or "-e" or "-r" or "--elab" or "--run") && arguments.Any(a => a is "-e" or "-r");
@@ -993,9 +1028,24 @@ internal static class DockerCommandBuilder
         }
     }
 
-    internal static List<string>? ParseEnvFile(string workingDir)
+    /// <summary>
+    /// The variables of the <c>.env</c> file in <paramref name="workingDir"/>, or null when there is none. The file
+    /// follows the rule of a path argument: with every symbolic link resolved it lies inside
+    /// <paramref name="mountedFolder"/>, by default the working directory itself, or the run fails with a
+    /// <see cref="DockerExecutionException"/> that names it. A file that cannot be read throws an
+    /// <see cref="IOException"/> that names it.
+    /// </summary>
+    internal static List<string>? ParseEnvFile(string workingDir, string? mountedFolder = null)
     {
-        var envPath = Path.Combine(workingDir, ".env");
+        mountedFolder ??= workingDir;
+        var namedPath = Path.Combine(workingDir, ".env");
+        var envPath = GetCanonicalPath(namedPath);
+        if (!IsAtOrBelow(envPath, GetCanonicalPath(mountedFolder)))
+        {
+            throw new DockerExecutionException(
+                $"The environment file '{namedPath}' resolves to '{envPath}', which lies outside '{mountedFolder}', the " +
+                "folder mounted for the run. Keep the file inside that folder.");
+        }
         try
         {
             DateTime currentWriteTime;
@@ -1276,10 +1326,8 @@ internal static class DockerCommandBuilder
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            ContainerTelemetry.TrackError("DockerCommandBuilder", "ParseEnvFile failed", ex);
+            throw new IOException($"The environment file '{namedPath}' could not be read ({ex.Message}).", ex);
         }
-
-        return null;
     }
 
     private static string ResolvePhysicalPath(string path)
@@ -1500,7 +1548,8 @@ internal static class DockerCommandBuilder
     /// below; a path elsewhere in the project, such as a source folder beside the build folder, is then visible to the
     /// tool. Without a project file, or when the project folder is a file system root or is or contains the user's
     /// home folder or a shared temporary folder, which would expose far more than a project, the working directory
-    /// alone is mounted, as before.
+    /// alone is mounted, as before. A working directory that resolves to a place outside the project it is named in
+    /// throws a <see cref="DockerExecutionException"/>.
     /// </summary>
     internal static ContainerMount ResolveMount(string? workingDirectory)
     {
@@ -1527,6 +1576,7 @@ internal static class DockerCommandBuilder
             throw new InvalidOperationException("Resolved mount path is not absolute.");
         }
         var workingDirCanonical = GetCanonicalPath(workingDirFull);
+        EnsureInsideItsProject(workingDirectory, workingDirCanonical);
 
         var rootFull = workingDirFull;
         var rootCanonical = workingDirCanonical;
@@ -1572,6 +1622,40 @@ internal static class DockerCommandBuilder
             }
         }
         return new ContainerMount(rootFull, rootCanonical, workingDirFull, workingDirCanonical, containerWorkingDir);
+    }
+
+    // The working directory follows the rule of a path argument: with every symbolic link resolved it lies inside the
+    // project it is named in. ResolveMount looks for the project from the resolved folder, so the folders of the path as
+    // the caller names it are looked at here, all of them, since the place a link leads to can hold a project file too.
+    private static void EnsureInsideItsProject(string workingDirectory, string workingDirCanonical)
+    {
+        for (var folder = new DirectoryInfo(Path.GetFullPath(workingDirectory)); folder != null; folder = folder.Parent)
+        {
+            if (!HoldsProjectFile(folder))
+            {
+                continue;
+            }
+            var project = GetCanonicalPath(folder.FullName);
+            if (!IsAtOrBelow(workingDirCanonical, project) && !IsTooWideToMount(project))
+            {
+                throw new DockerExecutionException(
+                    $"The working directory '{workingDirectory}' resolves to '{workingDirCanonical}', which lies outside " +
+                    $"'{folder.FullName}', the project folder it is named in. Keep the folder inside the project.");
+            }
+        }
+    }
+
+    private static bool HoldsProjectFile(DirectoryInfo folder)
+    {
+        try
+        {
+            return folder.EnumerateFiles("*.fpgaproj").Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // A folder that is not there or cannot be read shows no project.
+            return false;
+        }
     }
 
     /// <summary>

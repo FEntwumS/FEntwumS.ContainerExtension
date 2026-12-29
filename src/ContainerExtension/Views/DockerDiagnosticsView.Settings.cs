@@ -243,7 +243,7 @@ public partial class DockerDiagnosticsView
         Grid.SetColumn(browseBtn, 2);
         runtimeGrid.Children.Add(runtimePathTextBox);
         runtimeGrid.Children.Add(browseBtn);
-        formPanel.Children.Add(CreateFormItem("Container Runtime Path", "Explicit path to docker or podman binary (leave empty for system auto-detection).", runtimeGrid));
+        formPanel.Children.Add(CreateFormItem("Container Runtime Path", ContainerExtensionModule.RuntimePathHint, runtimeGrid));
 
         var customSocket = _settingsService.SafeGetSetting(ContainerExtensionModule.DaemonSocketSetting, "");
         var socketTextBox = new TextBox { Text = customSocket, FontSize = 12, MinHeight = 28, VerticalContentAlignment = VerticalAlignment.Center };

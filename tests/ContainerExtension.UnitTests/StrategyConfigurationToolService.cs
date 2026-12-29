@@ -5,8 +5,8 @@ using OneWare.Essentials.ToolEngine;
 namespace ContainerExtension.UnitTests;
 
 /// <summary>
-/// A tool service that knows nothing but the strategy configuration each tool's plugin declares, which is
-/// all the Docker strategy asks it for when it picks an image.
+/// A tool service that knows nothing but its tools and the strategy configuration each tool's plugin declares, which
+/// is all the Docker strategy asks it for when it picks an image.
 /// </summary>
 internal sealed class StrategyConfigurationToolService : IToolService
 {
@@ -27,7 +27,9 @@ internal sealed class StrategyConfigurationToolService : IToolService
 
     public void Unregister(string toolKey) => throw new NotSupportedException();
 
-    public ObservableCollection<ToolContext> GetAllTools() => throw new NotSupportedException();
+    public ObservableCollection<ToolContext> Tools { get; } = [];
+
+    public ObservableCollection<ToolContext> GetAllTools() => Tools;
 
     public ToolConfiguration GetGlobalToolConfiguration() => throw new NotSupportedException();
 

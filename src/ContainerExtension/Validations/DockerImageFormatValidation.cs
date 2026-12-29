@@ -25,16 +25,19 @@ internal sealed partial class DockerImageFormatValidation : ISettingValidation
     [GeneratedRegex(@"^(?:(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])(?:\.(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]))*(?::[0-9]{1,5})?/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$", RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 1000)]
     private static partial Regex ImagePatternRegex();
 
-    // Docker caps the path of a repository name at 255 characters, counted on the name as the daemon normalizes it
-    // (distribution/reference, normalize.go): the first component is the registry host only when a path follows it and
-    // it is localhost, holds a '.' or a ':', or has an upper-case letter; any other name lies on Docker Hub, and there a
-    // name of one component gets the prefix library/. Tag and digest do not count.
+    // Docker caps the path of a repository name at 255 characters, counted on the name as the daemon normalizes it.
     private const int RepositoryPathLengthMax = 255;
     private const string DockerHub = "docker.io";
     private const string LegacyDockerHub = "index.docker.io";
     private const string OfficialRepositoryPrefix = "library/";
 
-    private static bool IsWithinPathLength(string image)
+    /// <summary>
+    /// The repository of an image reference as the daemon normalizes its name (distribution/reference, normalize.go):
+    /// the first component is the registry host only when a path follows it and it is localhost, holds a '.' or a ':',
+    /// or has an upper-case letter; any other name lies on Docker Hub, and there a name of one component gets the prefix
+    /// <c>library/</c>. Tag and digest are left out.
+    /// </summary>
+    internal static (string Host, string Path) RepositoryOf(string image)
     {
         var at = image.IndexOf('@', StringComparison.Ordinal);
         var name = at < 0 ? image : image[..at];
@@ -62,7 +65,7 @@ internal sealed partial class DockerImageFormatValidation : ISettingValidation
         {
             path = OfficialRepositoryPrefix + path;
         }
-        return path.Length <= RepositoryPathLengthMax;
+        return (host, path);
     }
 
     /// <summary>
@@ -79,7 +82,7 @@ internal sealed partial class DockerImageFormatValidation : ISettingValidation
         try
         {
             var trimmed = image.Trim();
-            return ImagePatternRegex().IsMatch(trimmed) && IsWithinPathLength(trimmed);
+            return ImagePatternRegex().IsMatch(trimmed) && RepositoryOf(trimmed).Path.Length <= RepositoryPathLengthMax;
         }
         catch (RegexMatchTimeoutException)
         {
@@ -116,7 +119,7 @@ internal sealed partial class DockerImageFormatValidation : ISettingValidation
                 warningMessage = "Invalid image format. Expected: repo:tag, namespace/repo:tag, or registry.io/ns/repo:tag";
                 return false;
             }
-            if (!IsWithinPathLength(str))
+            if (RepositoryOf(str).Path.Length > RepositoryPathLengthMax)
             {
                 warningMessage = $"Invalid image format. The repository path is longer than the {RepositoryPathLengthMax} characters Docker allows.";
                 return false;

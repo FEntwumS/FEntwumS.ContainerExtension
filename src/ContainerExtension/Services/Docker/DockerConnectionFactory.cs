@@ -37,7 +37,13 @@ internal static partial class DockerConnectionFactory
         /// client uses <see cref="FallbackApiVersion"/> and may point at a socket that nobody serves yet.
         /// </summary>
         internal bool DaemonAnswered { get; init; }
+
+        /// <summary>The setting <b>Custom Daemon Socket</b> this connection was built from.</summary>
+        internal string SocketSetting { get; init; } = "";
     }
+
+    internal static string SocketSettingOf(ISettingsService settings) =>
+        settings.SafeGetSetting<string>(ContainerExtensionModule.DaemonSocketSetting, "");
 
     [GeneratedRegex(@"^[a-zA-Z0-9][-a-zA-Z0-9.]*(?::\d{1,5})?$", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HostOnlyRegex();
@@ -48,9 +54,9 @@ internal static partial class DockerConnectionFactory
         Uri? uri = null;
         DockerClient? client = null;
         DockerConnectionProvider? connectionProvider = null;
+        var customSocket = SocketSettingOf(settings);
         try
         {
-            var customSocket = settings.SafeGetSetting<string>(ContainerExtensionModule.DaemonSocketSetting, "");
             var envDockerHost = Environment.GetEnvironmentVariable("DOCKER_HOST");
 
             var uriText = !string.IsNullOrWhiteSpace(customSocket) ? customSocket : (!string.IsNullOrWhiteSpace(envDockerHost) ? envDockerHost : null);
@@ -198,10 +204,10 @@ internal static partial class DockerConnectionFactory
 
             client = config.CreateClient(apiVersion);
             connectionProvider = new DockerConnectionProvider(client);
-            var imageManager = new DockerImageManager(client, settings);
+            var imageManager = new DockerImageManager(client);
             var containerManager = new DockerContainerManager(client);
 
-            return new Connection(runtime, uri, client, connectionProvider, imageManager, containerManager) { DaemonAnswered = daemonAnswered };
+            return new Connection(runtime, uri, client, connectionProvider, imageManager, containerManager) { DaemonAnswered = daemonAnswered, SocketSetting = customSocket };
         }
         catch (Exception ex)
         {
@@ -212,7 +218,7 @@ internal static partial class DockerConnectionFactory
             {
                 ContainerTelemetry.TrackError("DockerExecutionStrategy", "Asynchronous daemon connection initialization failed", ex);
             }
-            return new Connection(runtime, uri, null, null, null, null);
+            return new Connection(runtime, uri, null, null, null, null) { SocketSetting = customSocket };
         }
     }
 
@@ -270,6 +276,26 @@ internal static partial class DockerConnectionFactory
         ex is OperationCanceledException or TimeoutException or System.Net.Sockets.SocketException ||
         ex.InnerException is System.Net.Sockets.SocketException ||
         (ex is HttpRequestException httpEx && (httpEx.InnerException is System.Net.Sockets.SocketException || httpEx.Message.Contains("connection refused", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// The option by which the command at <paramref name="runtime"/> goes to the engine at <paramref name="daemon"/>:
+    /// <c>--host</c> for <c>docker</c>, and <c>--url</c> for <c>podman</c>, which knows <c>--host</c> only since 4.2. A
+    /// socket path is written as it is, a Windows pipe with four slashes, and an HTTP address as TCP. Empty where the
+    /// command takes no such address and has to find the engine itself: Podman refuses a Windows pipe, and an address
+    /// such as <c>ssh://</c> is one that <c>docker</c> reads from <c>DOCKER_HOST</c>.
+    /// </summary>
+    internal static string[] EngineOption(string runtime, Uri daemon)
+    {
+        var isPodman = DockerCommandBuilder.ToolFileName(runtime).StartsWith("podman", StringComparison.Ordinal);
+        var address = daemon.Scheme switch
+        {
+            "unix" => $"unix://{daemon.LocalPath}",
+            "npipe" when !isPodman => $"npipe:////{daemon.Host}{daemon.AbsolutePath}",
+            "tcp" or "http" or "https" => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
+            _ => null,
+        };
+        return address is null ? [] : [isPodman ? "--url" : "--host", address];
+    }
 
     // Whether a daemon address names this machine: localhost or a loopback address. Uri.Host keeps the brackets of an
     // IPv6 address, which IPAddress.TryParse accepts; a name that merely starts like a loopback address is no loopback.

@@ -41,7 +41,7 @@ public sealed class ImagePullTests : IDisposable
     [InlineData("hdlc/ghdl:yosys@sha256:0123", "hdlc/ghdl:yosys@sha256:0123")]
     public void PullReference_NamesOneImage(string image, string expected)
     {
-        Assert.Equal(expected, ContainerRunner.PullReference(image));
+        Assert.Equal(expected, ImagePull.Reference(image));
     }
 
     [Fact]
@@ -90,6 +90,102 @@ public sealed class ImagePullTests : IDisposable
         Assert.Equal(pulls, daemon.Paths.Count(path => path.Contains("/images/create", StringComparison.Ordinal)));
         // The stand-in daemon refuses a pull, so only a start that pulls nothing ends without a failure.
         Assert.Equal(pulls == 0, failure is null);
+    }
+
+    // A registry refuses a pull in one of two ways, seen from here: with an error status, or in a line of an answer
+    // whose status is 200.
+    private const string Reason = "no matching manifest for linux/amd64 in the manifest list entries";
+
+    private static (string Status, string Body) Refusal(bool inTheAnswer) => inTheAnswer
+        ? ("200 OK", $"{{\"status\":\"Pulling from hdlc/ghdl\"}}\n{{\"errorDetail\":{{\"message\":\"{Reason}\"}},\"error\":\"{Reason}\"}}\n")
+        : ("404 Not Found", $"{{\"message\":\"{Reason}\"}}");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_PullRefusedForThePlatform_IsTriedWithoutItAndTheHostToldWhy(bool inTheAnswer)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.OnImagePull = path => path.Contains("platform=", StringComparison.Ordinal) ? Refusal(inTheAnswer) : ("200 OK", "{\"status\":\"Pull complete\"}\n");
+        using var provider = ProviderFor(port, "always");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, "hdlc/ghdl:yosys");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PlatformSetting, "linux/amd64");
+        var feedback = new RecordingRunFeedback();
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = feedback };
+
+        await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        var pulls = daemon.Paths.Where(path => path.Contains("/images/create", StringComparison.Ordinal)).ToList();
+        Assert.Equal([true, false], pulls.Select(path => path.Contains("platform=", StringComparison.Ordinal)));
+        Assert.Single(feedback.Errors, line => line.Contains("linux/amd64", StringComparison.Ordinal) && line.Contains(Reason, StringComparison.Ordinal));
+    }
+
+    // A mirror can be configured with a login in its address, which the engine then repeats in its message. The run goes
+    // on with a local image and fails without one; the line of either shows the address without the login.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_LoginInTheReasonOfAPull_IsMasked(bool imageIsHere)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = imageIsHere ? () => { } : null;
+        daemon.OnImagePull = _ => ("500 Internal Server Error", "{\"message\":\"Get https://name:password@mirror.example/v2/: EOF\"}");
+        daemon.RunsContainers = true;
+        using var provider = ProviderFor(port, "always");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, "hdlc/ghdl:yosys");
+        var feedback = new RecordingRunFeedback();
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = feedback };
+
+        var (success, _) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(imageIsHere, success);
+        Assert.Contains(feedback.Errors, line => line.Contains("https://***:***@mirror.example", StringComparison.Ordinal));
+        Assert.DoesNotContain(feedback.Errors, line => line.Contains("password", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_RefreshRefused_RunsTheLocalImageAndSaysSo(bool inTheAnswer)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.OnImagePull = _ => Refusal(inTheAnswer);
+        daemon.RunsContainers = true;
+        using var provider = ProviderFor(port, "always");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, "hdlc/ghdl:yosys");
+        var feedback = new RecordingRunFeedback();
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = feedback };
+
+        var (success, output) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.True(success, output);
+        var line = Assert.Single(feedback.Errors);
+        Assert.Contains(Reason, line, StringComparison.Ordinal);
+        Assert.Contains("'hdlc/ghdl:yosys'", line, StringComparison.Ordinal);
+        Assert.Contains("local image", line, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_PullRefusedWithoutALocalImage_FailsWithTheReason(bool inTheAnswer)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImagePull = _ => Refusal(inTheAnswer);
+        using var provider = ProviderFor(port, "if-not-present");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, "hdlc/ghdl:yosys");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+
+        var (success, output) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.False(success);
+        Assert.Contains(Reason, output, StringComparison.Ordinal);
     }
 
     private static string PullOf(DockerDaemonDouble daemon) =>

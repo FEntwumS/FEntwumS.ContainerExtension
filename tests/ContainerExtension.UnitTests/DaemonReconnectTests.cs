@@ -80,6 +80,49 @@ public sealed class DaemonReconnectTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteAsync_DaemonSocketChanged_ReachesTheOtherDaemon()
+    {
+        var (port, otherPort) = (DockerDaemonDouble.FreePort(), DockerDaemonDouble.FreePort());
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        using var other = DockerDaemonDouble.Start(otherPort, "1.46");
+        using var provider = ProviderFor($"http://127.0.0.1:{port}");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+        var before = daemon.Paths.Count;
+
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{otherPort}");
+        await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+        await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, daemon.Paths.Count);
+        Assert.Contains(other.Paths, path => path.StartsWith("/v1.46/images/", StringComparison.Ordinal));
+        // The changed address was connected to once, not for every run.
+        Assert.Single(other.Paths, path => path == "/version");
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:1")] // nobody answers there
+    [InlineData("ftp://127.0.0.1:1")]  // no client can be built for it
+    public async Task ExecuteAsync_DaemonSocketChangedToADeadAddress_FailsInsteadOfUsingTheOldDaemon(string address)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.RunsContainers = true;
+        using var provider = ProviderFor($"http://127.0.0.1:{port}");
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        var (first, _) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+        var before = daemon.Paths.Count;
+
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, address);
+        var (second, _) = await strategy.ExecuteAsync(EchoCommand(), TestContext.Current.CancellationToken);
+
+        Assert.True(first);
+        Assert.False(second);
+        Assert.Equal(before, daemon.Paths.Count);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DaemonAnswersTheVersionWithAnError_KeepsTheConnection()
     {
         // A daemon that answers the version request with an error status answers all the same.

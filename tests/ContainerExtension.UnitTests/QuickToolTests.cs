@@ -1,3 +1,4 @@
+using ContainerExtension.Services.Docker;
 using OneWare.Essentials.ToolEngine;
 using Xunit;
 
@@ -31,6 +32,43 @@ public sealed class QuickToolTests : IDisposable
             }
         }
         catch { /* best-effort teardown */ }
+    }
+
+    // The history offers the image with its digest as a pinned reference, which only the registry of that image knows. An
+    // image can have a digest of several repositories: one that was pulled, tagged anew and pushed, for example.
+    [Theory]
+    [InlineData("hdlc/ghdl:yosys", new[] { "hdlc/ghdl@sha256:1" }, "sha256:1", "hdlc/ghdl:yosys@sha256:1")]
+    [InlineData("hdlc/ghdl:yosys", new[] { "mirror.example/ghdl@sha256:2", "hdlc/ghdl@sha256:1" }, "sha256:1", "hdlc/ghdl:yosys@sha256:1")]
+    [InlineData("hdlc/ghdl:yosys", new[] { "docker.io/hdlc/ghdl@sha256:1" }, "sha256:1", "hdlc/ghdl:yosys@sha256:1")]
+    [InlineData("busybox", new[] { "docker.io/library/busybox@sha256:1" }, "sha256:1", "busybox@sha256:1")]
+    [InlineData("hdlc/ghdl:yosys@sha256:1", new[] { "hdlc/ghdl@sha256:1" }, "sha256:1", "hdlc/ghdl:yosys@sha256:1")]
+    [InlineData("me/ghdl:mine", new[] { "hdlc/ghdl@sha256:1" }, "local:sha256:0", null)]
+    [InlineData("me/ghdl:mine", new string[0], "local:sha256:0", null)]
+    [InlineData("fentwums/oss-cad-suite:latest", new[] { "fentwums/oss-cad-suite@sha256:1" }, "sha256:1", null)]
+    public async Task History_RecordsTheDigestOfTheImagesOwnRepositoryOrElseTheId(string image, string[] repoDigests, string recorded, string? pinned)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.OnImageInspect = () => { };
+        daemon.RepoDigests = repoDigests;
+        daemon.RunsContainers = true;
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, image);
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+
+        await strategy.ExecuteAsync(new ToolCommand
+        {
+            Executable = "echo",
+            ToolName = "echo",
+            WorkingDirectory = Path.GetTempPath(),
+            CommandArguments = new List<ICommandArgument> { new E2ETestCommandArgument("done") }
+        }, TestContext.Current.CancellationToken);
+
+        var entry = ContainerTelemetry.GetRecentEntries(1)[0];
+        Assert.Equal(recorded, entry.ImageDigest);
+        Assert.Equal(pinned, ImagePull.PinnedReference(entry.Image, entry.ImageDigest));
     }
 
     [Theory]

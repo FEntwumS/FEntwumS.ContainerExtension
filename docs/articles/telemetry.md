@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 image digest for reproducibility |
+| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine in Docker's classic image store, `local:` and its ID, which this engine alone knows |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
@@ -46,6 +46,7 @@ The Container Dashboard's **Execution History** section shows up to 50 entries w
 - Execution timing
 - The number of recorded runs, their average duration and, at the log levels `Info` and `Verbose`, the share of successful runs; `Errors Only` records none of these
 - One-click **Copy Docker Run** for reproducing issues outside the IDE
+- **Pin**, which copies the image of a run with its digest, a reference to exactly this image; an entry without a digest of its registry, of the locally built toolchain image or of a run on the host has none. Docker's containerd image store lists a digest for an image built on this machine too, so there such an image has **Pin** although no registry knows it
 
 ### Telemetry Management
 
@@ -72,19 +73,30 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
    # Or check Colima
    ls -la ~/.colima/default/docker.sock
+
+   # Or check Rancher Desktop without administrative access
+   ls -la ~/.rd/docker.sock
+
+   # Or check a Podman machine on macOS without podman-mac-helper
+   ls -la "$TMPDIR/podman/podman-machine-default-api.sock"
    ```
+
+   The last two are found by the extension as well, which has not been tried with a real Rancher Desktop or Podman machine.
 
 3. If using a custom socket, set it in the **Custom Daemon Socket** setting (e.g., `unix:///path/to/docker.sock`)
 
 ### Image Pull Fails
 
-**Symptoms**: "Pull failed" error during tool execution.
+**Symptoms**: "Failed to pull image" error during tool execution, or a warning that a pull failed.
 
 **Solutions**:
 
 1. Check internet connectivity
 2. Verify the image name is correct: `docker pull hdlc/ghdl:yosys`
-3. For private registries, run `docker login` first
+3. A run does not use the login of `docker login`. For an image of a private registry, run `docker login`
+   and then **Pull Image** in the Container Dashboard, which pulls the Default Toolchain Image, or
+   `docker pull <image>` for the image of a single tool (see
+   [Limitations](limitations.md#a-run-does-not-log-in-to-a-registry))
 4. Try setting **Image Pull Policy** to `always` to force a fresh pull of a registry image; the build-only
    default image is never pulled, so rebuild it with Build Local Image instead
 
@@ -100,11 +112,11 @@ On Windows, a run without Docker Desktop fails with `No process serves the Docke
 
 ### Container Runs Out of Memory
 
-**Symptoms**: Container killed with exit code 137 (OOM killer).
+**Symptoms**: Container killed with exit code 137 (OOM killer). When the engine reports the cause, the line with the exit code says that a process of the run was killed for lack of memory and names the **Memory Limit** in force.
 
 **Solutions**:
 
-1. Increase **Memory Limit** in settings
+1. Increase **Memory Limit** in settings, if one is set
 2. Check Docker Desktop's resource allocation
 3. Close other memory-intensive applications
 

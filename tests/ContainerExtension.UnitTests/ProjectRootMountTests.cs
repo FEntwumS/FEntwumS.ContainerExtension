@@ -689,6 +689,106 @@ public sealed class ProjectRootMountTests : IDisposable
         Assert.DoesNotContain("FROM_ROOT=1", p.Env);
     }
 
+    // The .env file follows the rule of a path argument: what counts is where it lies once its links are resolved.
+    [Fact]
+    public void EnvFile_ElsewhereInTheProject_IsRead()
+    {
+        File.WriteAllText(Path.Combine(_root, "shared.env"), "SHARED=1\n");
+        CreateLinkOrSkip(Path.Combine(_workingDir, ".env"), Path.Combine("..", "..", "shared.env"), isFolder: false);
+
+        var p = Build(Command("yosys", _workingDir, "-q"));
+
+        Assert.Contains("SHARED=1", p.Env);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EnvFile_OutsideTheMountedFolder_FailsTheRunAndIsNamed(bool insideAProject)
+    {
+        // Without a project file the working directory alone is mounted, so the folder beside it lies outside.
+        var workingDir = insideAProject ? _workingDir : Path.Combine(PathCanonicalizer.GetCanonicalPath(_base), "loose");
+        Directory.CreateDirectory(workingDir);
+        var envFile = Path.Combine(workingDir, ".env");
+        CreateLinkOrSkip(envFile, Path.Combine(_outside, "settings.env"), isFolder: false);
+        File.WriteAllText(Path.Combine(_outside, "settings.env"), "FROM_OUTSIDE=1\n");
+
+        var refused = Assert.Throws<DockerExecutionException>(() => Build(Command("yosys", workingDir, "-q")));
+
+        Assert.Contains($"'{envFile}'", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("FROM_OUTSIDE", refused.Message, StringComparison.Ordinal);
+    }
+
+    // The folder a run names lies in the project, the place it resolves to beside it; that place can hold a project
+    // file of its own, and the link can be a folder above the working directory.
+    [Theory]
+    [InlineData("work", "work", false)]
+    [InlineData("work", "work", true)]
+    [InlineData("out", "out/netlist", false)]
+    [InlineData("out", "out/missing", false)]
+    public void WorkingDirectory_OutsideItsProject_FailsTheRunAndIsNamed(string link, string named, bool withProjectFile)
+    {
+        Directory.CreateDirectory(Path.Combine(_outside, "netlist"));
+        if (withProjectFile)
+        {
+            File.WriteAllText(Path.Combine(_outside, "other.fpgaproj"), "{}");
+        }
+        CreateLinkOrSkip(Path.Combine(_root, link), Path.Combine("..", "elsewhere"), isFolder: true);
+        var workingDir = Path.Combine(_root, named);
+
+        var refused = Assert.Throws<DockerExecutionException>(() => Build(Command("yosys", workingDir, "-q")));
+
+        Assert.Contains($"'{workingDir}'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{_root}'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WorkingDirectory_LinkedInsideItsProject_IsMountedWhereItLies()
+    {
+        CreateLinkOrSkip(Path.Combine(_root, "work"), Path.Combine("build", "netlist"), isFolder: true);
+
+        var p = Build(Command("yosys", Path.Combine(_root, "work"), "-q"));
+
+        Assert.Equal([$"{_root}:/workspace:ro", $"{_workingDir}:/workspace/build/netlist"], p.HostConfig.Binds);
+    }
+
+    // The project itself may be opened through a link.
+    [Fact]
+    public void WorkingDirectory_OfAProjectOpenedThroughALink_IsMounted()
+    {
+        CreateLinkOrSkip(Path.Combine(_outside, "shortcut"), _root, isFolder: true);
+
+        var p = Build(Command("yosys", Path.Combine(_outside, "shortcut", "build", "netlist"), "-q"));
+
+        Assert.Equal([$"{_root}:/workspace:ro", $"{_workingDir}:/workspace/build/netlist"], p.HostConfig.Binds);
+    }
+
+    [Fact]
+    public void EnvFile_ThatCannotBeRead_IsNamedInAWarningAndTheRunGoesOn()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            return; // a file mode keeps neither Windows nor root from reading
+        }
+        var envFile = Path.Combine(_workingDir, ".env");
+        File.WriteAllText(envFile, "UNREAD=1\n");
+        File.SetUnixFileMode(envFile, UnixFileMode.None);
+        var warnings = new List<string>();
+        var command = new ToolCommand
+        {
+            Executable = "yosys",
+            ToolName = "yosys",
+            WorkingDirectory = _workingDir,
+            CommandArguments = [],
+            ErrorHandler = line => { warnings.Add(line); return true; }
+        };
+
+        var p = Build(command);
+
+        Assert.Contains(envFile, Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.DoesNotContain("UNREAD=1", p.Env);
+    }
+
     // An output folder elsewhere in the project lies in the read-only root, where the tool cannot write, so the run
     // does not create it; the path is still mapped.
     [Fact]
