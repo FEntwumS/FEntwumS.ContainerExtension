@@ -17,13 +17,6 @@ authors:
 date-released: "2026-12-22"
 version: "1.2.9"
 doi: 10.5281/zenodo.25451628
-identifiers:
-  - type: doi
-    value: 10.5281/zenodo.25517372
-    description: The archived release 1.2.9 on Zenodo
-  - type: swh
-    value: "swh:1:dir:5f1c0a9d968ce08d08d01913023ce662244fdbea"
-    description: The Software Heritage identifier of the source tree of release 1.2.9
 license: MIT
 repository-code: "https://github.com/FEntwumS/FEntwumS.ContainerExtension"
 keywords:

@@ -1,5 +1,10 @@
 # OSS CAD Suite Build
 
+# OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
+# of the extension. It stands above both stages, since the final one declares it as well: a new pin then
+# installs the packages of that stage again, which the build cache would otherwise keep at their old state.
+ARG RELEASE_TAG=2026-12-29
+
 # Stage 1
 FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS downloader
 
@@ -11,15 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
     && rm -rf /var/lib/apt/lists/*
 
-# OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
-# of the extension.
-ARG RELEASE_TAG=2026-12-21
-ARG RELEASE_DATE=20261221
+ARG RELEASE_TAG
+ARG RELEASE_DATE=20261229
 ARG ARCH=linux-x64
 # SHA-256 of the release asset for the pinned tag/date/arch, as GitHub reports it in the asset's
 # digest (GET /repos/YosysHQ/oss-cad-suite-build/releases/tags/<tag>). The build fails closed on a
 # mismatch.
-ARG OSS_CAD_SUITE_SHA256=1b4061d7cb9ee4ead1d36df36a153a7f4dbbd34a7ae9bc460a7009bb51c0bdb2
+ARG OSS_CAD_SUITE_SHA256=935fb0e620bffd4f59a9e117dc839195fd1f3e938354ede72e161779ea552c24
 
 # Download and verify integrity before extraction. bsdtar extracts, since the GNU tar of this base image
 # calls openat2, which the x86-64 emulation on Apple Silicon does not implement: there it ends with
@@ -39,8 +42,8 @@ RUN wget --progress=dot:giga --retry-connrefused --read-timeout=60 --timeout=30 
 RUN find /opt/oss-cad-suite -xdev \( -perm -4000 -o -perm -2000 \) -type f -exec chmod a-s {} + \
     && chmod -R a-w /opt/oss-cad-suite
 
-# Stage 2
-FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+# Stage 2. CI names it to build it without its cache (.github/workflows/docker-build.yml).
+FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS toolchain
 
 LABEL org.opencontainers.image.authors="YosysHQ, Mert Torun"
 LABEL org.opencontainers.image.title="OSS CAD Suite"
@@ -51,6 +54,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LC_ALL=C.UTF-8
 ENV LANG=C.UTF-8
 ENV PYTHONDONTWRITEBYTECODE=1
+
+ARG RELEASE_TAG
 
 # Runtime dependencies. The native toolchain (gcc/g++/make/perl/libc6-dev/zlib1g-dev) is REQUIRED at
 # runtime, not build-time scaffolding: the Verilator flow emits C++ from the HDL and compiles it into a

@@ -13,6 +13,9 @@ Contributions are welcome. This document describes how to build, test, and submi
    reaches `dev` before the release commit or with it: `RELEASE_TAG`, `RELEASE_DATE` and
    `OSS_CAD_SUITE_SHA256` in `docker/oss-cad-suite/Dockerfile`, with the SHA-256 that GitHub reports as
    the digest of the `linux-x64` asset. Build the image and run its tools before the commit.
+   `docs/articles/limitations.md` lists the program names of OneWare Studio that the image does not carry,
+   compared with one release of the suite and one of OneWare Studio: compare the newest and name both
+   there.
 2. Branch `release/x.y.z` from `dev` and add one commit, `chore(release): x.y.z`. It sets the version in
    `src/ContainerExtension/ContainerExtension.csproj`, `oneware-extension.json` and `CITATION.cff`, sets
    the release date in `CITATION.cff`, adds a new entry to the version list of `oneware-extension.json`
@@ -29,6 +32,15 @@ Contributions are welcome. This document describes how to build, test, and submi
    the release notes unchanged.
 5. Leave `dev` where it is. The merge commit on `main` has the same content as `dev`, so `dev` is one
    commit behind `main` and lacks nothing; changes reach `dev` only by pull request.
+6. To archive the release at Zenodo, upload the source archive of its tag there by hand as a new version
+   of the existing record, since the repository is not linked to Zenodo:
+
+   ```bash
+   git archive --format=zip --prefix=FEntwumS.ContainerExtension-x.y.z/ -o FEntwumS.ContainerExtension-x.y.z.zip x.y.z
+   ```
+
+   Nothing in the repository changes afterwards: `CITATION.cff` and the readmes name only the DOI that
+   leads to the newest version.
 
 ## Dependabot security updates
 

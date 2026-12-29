@@ -8,11 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The toolchain image is built from the OSS CAD Suite release 2026-12-29, which Build Local Image offers as `Pinned 2026-12-29 (recommended)`, instead of 2026-12-21; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image takes 3.59 GB. Small designs were built with it for iCE40, ECP5, Gowin and GateMate, simulated with Icarus Verilog, Verilator and GHDL, and proven with SymbiYosys.
+- A build of the toolchain image with a new pin installs the packages of Ubuntu again. Previously, a machine that had built the image before took them from the build cache in their old state.
 - The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
 - The working directory of a run follows the same rule: with symbolic links resolved, it lies inside the project folder it is named in. Otherwise the run fails with an error that names both.
 - The bind check refuses a folder that contains a critical host path as well, such as `/`, `/usr` or `/var`, or on a Mac the home folder when `/var/run/docker.sock` leads into it. Such a folder was never mounted as a project; now a run fails too when its working directory is one.
 - The quick action **Update All Images** is called **Update Tool Images** and pulls the images that the tools of OneWare Studio run in, each for the platform it has, after it has listed them and you have confirmed. Previously, it pulled every tagged image of the machine again, those of other programs included, for the platform of the setting **Image Platform**, and asked nobody.
 - The release package contains the license texts of the libraries it ships, Docker.DotNet and Newtonsoft.Json, in the folder `licenses`. The build takes them from the packages of the libraries and fails when one has none.
+- CI builds the final stage of the toolchain image without the build cache, so every run installs and scans the packages that Ubuntu serves at that time. Previously, the stage came from the cache while its lines stayed the same, and the scan reported vulnerabilities whose fix was already published.
+- The build-time analyzer Meziantou.Analyzer is updated from 3.0.359 to 3.0.366. It does not ship with the extension.
 
 ### Fixed
 
@@ -48,11 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The limitations guide says that an engine on another machine does not see the project folder, and the configuration guide what the setting **Bypass Named Pipe Security Check** leaves in place.
 - The configuration guide says which program of a project a run starts from the project, that the pull of an image counts towards the Execution Timeout, and that the output window announces such a pull at every log level. The troubleshooting of the telemetry guide and the engine table of the README name the two new sockets.
 - The getting-started guide says that the dashboard reports the end of a build, and that a build or a pull is stopped after 3 hours.
+- `CITATION.cff` names only the DOI that leads to the newest version, and the README, the store readme and the start page of the documentation say that selected releases are archived at Zenodo. Previously, the file also named the DOI and the Software Heritage identifier of a single release, so the source archive of 1.2.9 carries those of 1.2.8.
+- The security policy says that a report is confirmed as soon as it has been read. Previously, it named a time of 48 hours.
+- The release flow of the contributing guide names the limitations guide, which lists program names compared with a release of the OSS CAD Suite, and the archive at Zenodo.
 
 ### Tests
 
 - New tests cover the program of a project that a run starts, an engine that does not answer or stops, the notices about a pull, a run that is short of memory and the search for the two new sockets, against a stand-in for the engine.
 - New tests cover the report of a pull or a build, the text of the log window, the interval of the dashboard and the choice of the image that an update replaces. The windows themselves were checked with Avalonia's headless platform.
+- New tests cover the retries of the registry client: a registry that fails for the moment is asked again, at most twice and each time with the same request, and one that refuses is asked once.
 
 ## [1.2.9] - 2026-12-22
 

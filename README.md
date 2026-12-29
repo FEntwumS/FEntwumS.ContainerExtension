@@ -161,7 +161,7 @@ a complete site with the API reference.
 
 ## Citation
 
-If you use this software, cite it via [CITATION.cff](CITATION.cff). Its releases are archived at Zenodo under
+If you use this software, cite it via [CITATION.cff](CITATION.cff). Selected releases are archived at Zenodo under
 [https://doi.org/10.5281/zenodo.25451628](https://doi.org/10.5281/zenodo.25451628), a DOI that resolves to the newest
 version.
 
