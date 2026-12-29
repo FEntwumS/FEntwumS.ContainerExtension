@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every text to which the Container Dashboard gives its color, in its banner, its dialogs and the log window too, has a contrast of at least 4.5:1 in the dark and in the light scheme, as WCAG 2.2 asks for text of this size. Previously, section titles, column heads and the buttons **Save Settings** and **Build** had less than 3:1 in the light scheme. The colors are those of the host's theme, made darker or lighter as far as needed.
 - A container that ends at once after **Start** in the Container Dashboard can be used again: its buttons work and its status is the new one. Previously, the row stayed locked at "Starting...", **Logs** and **Remove** included, until the list was searched or sorted. The same holds for an image that **Remove** leaves in the list, such as one with a second tag.
 - The image list of the Container Dashboard shows a changed tag, and an image that takes the place of one of the same size, with the next refresh. Previously, it was drawn again only when the number of the images or their total size had changed.
+- A search in the Container Dashboard while the engine does not answer filters the Execution History alone. Previously, it brought back the containers and images of the last answer, a container that ran then as running and with a **Stop** button.
 
 ### Tests
 

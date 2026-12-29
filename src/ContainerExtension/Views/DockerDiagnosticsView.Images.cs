@@ -15,9 +15,13 @@ namespace ContainerExtension.Views;
 /// </summary>
 public partial class DockerDiagnosticsView
 {
-    // Builds the section again from the last answer of the engine.
+    // Builds the section again from the last answer of the engine, under the same condition as RepaintContainers.
     private void RepaintImages()
     {
+        if (_wasDockerOnline != true)
+        {
+            return;
+        }
         IList<Docker.DotNet.Models.ImagesListResponse> localImages;
         (int imageCount, long totalSizeBytes, long reclaimableBytes) localDiskUsage;
         lock (_cachedDataLock)

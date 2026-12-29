@@ -671,9 +671,14 @@ public partial class DockerDiagnosticsView
         RepaintContainers();
     }
 
-    // Builds the section again from the last answer of the engine.
+    // Builds the section again from the last answer of the engine. Without an engine that answers, the section says so and
+    // stays as it is: the containers of the last answer would come back as if they still ran.
     private void RepaintContainers()
     {
+        if (_wasDockerOnline != true)
+        {
+            return;
+        }
         IList<Docker.DotNet.Models.ContainerListResponse> containers;
         lock (_cachedDataLock)
         {
