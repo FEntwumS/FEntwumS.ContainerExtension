@@ -1,5 +1,7 @@
 using System.Text;
+using ContainerExtension.Services.Docker;
 using ContainerExtension.Views;
+using Docker.DotNet;
 using Xunit;
 
 namespace ContainerExtension.UnitTests;
@@ -110,6 +112,41 @@ public sealed class LogTextTests
         log.SetFilter("");
         window.Update();
         Assert.Equal(string.Join(Environment.NewLine, "Info: one", "ERROR: two", "found nowhere else"), window.Text);
+    }
+
+    [Fact]
+    public void All_WhileAFilterIsSet_HoldsEveryLineThatIsKept()
+    {
+        var log = new LogText();
+        var window = new Window(log);
+        var all = Enumerable.Range(0, 2600).Select(Line).ToList();
+        all.ForEach(log.Add);
+        log.SetFilter("net 3");
+        window.Update();
+
+        Assert.NotEqual(window.Text, log.All());
+        Assert.Equal(Expected(all, ""), log.All());
+        Assert.Contains("2,500 lines", LogText.SaveHint, StringComparison.Ordinal);
+    }
+
+    // The engine is asked for as many lines as the window can keep, so that a finished log is there whole up to the cap.
+    [Fact]
+    public async Task TheLogWindowAsksForAsManyLinesAsItKeeps()
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        using var configuration = new DockerClientConfiguration(new Uri($"tcp://127.0.0.1:{port}"));
+        using var client = configuration.CreateClient();
+        using var manager = new DockerContainerManager(client);
+
+        await Assert.ThrowsAsync<DockerContainerNotFoundException>(async () =>
+        {
+            await foreach (var _ in manager.StreamContainerLogsAsync("c0ffee", TestContext.Current.CancellationToken))
+            {
+            }
+        });
+
+        Assert.Contains(daemon.Paths, path => path.Contains("/containers/c0ffee/logs", StringComparison.Ordinal) && path.Contains("tail=2500", StringComparison.Ordinal));
     }
 
     [Theory]

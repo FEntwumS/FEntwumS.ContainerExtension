@@ -17,6 +17,9 @@ public sealed class DockerContainerManager : IDisposable
     private readonly SemaphoreSlim _listSemaphore = new(1, 1);
     private volatile bool _disposed;
 
+    /// <summary>How many of the last lines of a log are asked for when its window opens, and at most kept there.</summary>
+    internal const int LogLinesMax = 2500;
+
     // Upper bound on a not-yet-terminated live-log line, so carriage-return-only output cannot grow the
     // pending buffer without bound.
     private const int MaxPendingLineChars = 64 * 1024;
@@ -298,7 +301,7 @@ public sealed class DockerContainerManager : IDisposable
             using var stream = await _client.Containers.GetContainerLogsAsync(
               containerId,
               false,
-              new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true, Tail = "500" },
+              new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true, Tail = LogLinesMax.ToString(System.Globalization.CultureInfo.InvariantCulture) },
               ct).ConfigureAwait(false);
 
             var stdoutDecoder = System.Text.Encoding.UTF8.GetDecoder();

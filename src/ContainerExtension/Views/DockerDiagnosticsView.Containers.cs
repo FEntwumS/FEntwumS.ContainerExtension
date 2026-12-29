@@ -110,7 +110,7 @@ public partial class DockerDiagnosticsView
                         Margin = new Thickness(12, 4, 0, 0),
                         HorizontalAlignment = HorizontalAlignment.Left
                     };
-                    ToolTip.SetTip(saveBtn, "Save the full log output as a .txt file");
+                    ToolTip.SetTip(saveBtn, LogText.SaveHint);
                     Avalonia.Automation.AutomationProperties.SetName(saveBtn, "Save container logs to file");
 
                     var scrollToEndBtn = new Button
@@ -208,12 +208,12 @@ public partial class DockerDiagnosticsView
                                         throw new UnauthorizedAccessException("Saving logs to system directories is restricted for security.");
                                     }
 
-                                    var liveLogText = logEditor.View.Text;
+                                    var allLines = logText.All();
                                     await Task.Run(async () =>
                                     {
                                         await using var stream = await file.OpenWriteAsync().ConfigureAwait(false);
                                         await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                                        await writer.WriteAsync(liveLogText).ConfigureAwait(false);
+                                        await writer.WriteAsync(allLines).ConfigureAwait(false);
                                     }, CancellationToken.None);
 
                                     saveBtn.Content = "Saved";

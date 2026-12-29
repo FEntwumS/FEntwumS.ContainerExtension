@@ -1,4 +1,5 @@
 using System.Text;
+using ContainerExtension.Services.Docker;
 
 namespace ContainerExtension.Views;
 
@@ -10,8 +11,12 @@ namespace ContainerExtension.Views;
 /// </summary>
 internal sealed class LogText
 {
-    private const int LinesMax = 2500;
+    private const int LinesMax = DockerContainerManager.LogLinesMax;
     private const int LinesKept = 2000;
+
+    /// <summary>What <see cref="All"/> leaves out, said where the log is saved.</summary>
+    internal static readonly string SaveHint = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"Save the log as a .txt file, with the lines that the filter hides. The window keeps at most the last {LinesMax:N0} lines.");
 
     /// <summary>
     /// What the window does to its text: with <paramref name="Replace"/> it shows <paramref name="Added"/> alone, else it
@@ -51,6 +56,15 @@ internal sealed class LogText
         {
             _filter = filter;
             _replace = true;
+        }
+    }
+
+    /// <summary>Every line that is kept, whatever the filter shows.</summary>
+    internal string All()
+    {
+        lock (_lock)
+        {
+            return string.Join(Environment.NewLine, _lines);
         }
     }
 
