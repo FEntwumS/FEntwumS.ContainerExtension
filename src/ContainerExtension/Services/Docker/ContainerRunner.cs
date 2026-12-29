@@ -192,6 +192,7 @@ internal sealed class ContainerRunner
         return new ResourceProfile(Interlocked.Read(ref peakMemory), Math.Round(Volatile.Read(ref maxCpu), 1), sampleCount, false);
     }
 
+    private const string NoExitCode = "The answer of the container engine ended before it said how the tool ended. Run the tool again.";
     private const string EngineStopped = "The container engine stopped while the tool ran, so how the tool ended is unknown. Start the engine and run the tool again.";
 
     private async Task<bool> EngineAnswersAsync(CancellationToken ct)
@@ -423,7 +424,7 @@ internal sealed class ContainerRunner
             {
                 var wait = await _client.Containers.WaitContainerAsync(containerId, ct).ConfigureAwait(false);
                 // An engine that ends while the request waits can end its answer before anything stands in it.
-                exitCode = (wait ?? throw new DockerExecutionException(EngineStopped)).StatusCode;
+                exitCode = (wait ?? throw new IOException(NoExitCode)).StatusCode;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -431,7 +432,7 @@ internal sealed class ContainerRunner
                 // The strategy reports the cancellation to the host; this notice is a diagnostic, not output of the tool.
                 _console.SdkLog(command, "[Docker SDK] Container execution was cancelled.", RankInfo);
             }
-            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or DockerApiException or DockerExecutionException))
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException or DockerApiException))
             {
                 // The connection broke. Only when no engine answers any more is that known to be why.
                 if (await EngineAnswersAsync(ct).ConfigureAwait(false))

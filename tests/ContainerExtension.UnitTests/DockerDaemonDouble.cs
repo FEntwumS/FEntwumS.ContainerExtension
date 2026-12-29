@@ -298,8 +298,11 @@ internal sealed class DockerDaemonDouble : IDisposable
     public void Stop()
     {
         _stop.Cancel();
-        _listener.Stop();
+        RefuseConnections();
     }
+
+    /// <summary>Refuses new connections, while the open ones still get their answer.</summary>
+    public void RefuseConnections() => _listener.Stop();
 
     public void Dispose()
     {

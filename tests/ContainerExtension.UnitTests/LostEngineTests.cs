@@ -14,6 +14,7 @@ public sealed class LostEngineTests : IDisposable
 {
     private const string NoAnswer = "The container engine did not answer in time.";
     private const string Stopped = "The container engine stopped while the tool ran";
+    private const string NoExitCode = "The answer of the container engine ended before it said how the tool ended.";
 
     private readonly string _telemetryDir = Path.Combine(Path.GetTempPath(), "OneWareTests_LostEngine", Guid.NewGuid().ToString("N"));
     private readonly RecordingRunFeedback _feedback = new();
@@ -75,12 +76,26 @@ public sealed class LostEngineTests : IDisposable
     [Fact]
     public async Task WaitAnswerThatEndsEmpty_SaysThatTheEngineStopped()
     {
+        _daemon.OnContainerWait = _daemon.RefuseConnections;
         _daemon.WaitAnswer = "";
         using var strategy = await ConnectedStrategyAsync();
 
         var (success, output) = await strategy.ExecuteAsync(YosysCommand(), TestContext.Current.CancellationToken);
 
         AssertFailedWith(Stopped, success, output);
+    }
+
+    // An engine that was started again meanwhile, or a connection through a tunnel that broke.
+    [Fact]
+    public async Task WaitAnswerThatEndsEmptyWhileTheEngineAnswers_DoesNotAskToStartTheEngine()
+    {
+        _daemon.WaitAnswer = "";
+        using var strategy = await ConnectedStrategyAsync();
+
+        var (success, output) = await strategy.ExecuteAsync(YosysCommand(), TestContext.Current.CancellationToken);
+
+        AssertFailedWith(NoExitCode, success, output);
+        Assert.DoesNotContain(Stopped, output, StringComparison.Ordinal);
     }
 
     [Fact]
