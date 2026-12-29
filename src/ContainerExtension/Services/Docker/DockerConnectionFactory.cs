@@ -279,13 +279,15 @@ internal static partial class DockerConnectionFactory
 
     /// <summary>
     /// The daemon's address as the option <c>--host</c> of the <c>docker</c> command takes it, which <c>podman</c>
-    /// accepts as well: a socket path as it is, a Windows pipe with four slashes, and TCP for an HTTP address.
+    /// accepts as well: a socket path as it is, a Windows pipe with four slashes, and TCP for an HTTP address. Null for
+    /// any other address, such as <c>ssh://</c>, which the command reads from <c>DOCKER_HOST</c> itself.
     /// </summary>
-    internal static string HostOption(Uri daemon) => daemon.Scheme switch
+    internal static string? HostOption(Uri daemon) => daemon.Scheme switch
     {
         "unix" => $"unix://{daemon.LocalPath}",
         "npipe" => $"npipe:////{daemon.Host}{daemon.AbsolutePath}",
-        _ => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
+        "tcp" or "http" or "https" => daemon.Port < 0 ? $"tcp://{daemon.Host}" : $"tcp://{daemon.Host}:{daemon.Port}",
+        _ => null,
     };
 
     // Whether a daemon address names this machine: localhost or a loopback address. Uri.Host keeps the brackets of an

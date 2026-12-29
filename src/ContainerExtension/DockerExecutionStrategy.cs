@@ -269,9 +269,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
     internal async Task<string> RuntimeCommandAsync(CommandShell shell, string[] arguments, CancellationToken ct)
     {
         await EnsureConnectedAsync(ct).ConfigureAwait(false);
-        return DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, _daemonUri is { } daemon
-            ? ["--host", Services.Docker.DockerConnectionFactory.HostOption(daemon), .. arguments]
-            : arguments);
+        string[] engine = _daemonUri is { } daemon && Services.Docker.DockerConnectionFactory.HostOption(daemon) is { } address
+            ? ["--host", address]
+            : [];
+        return DockerRunCommandFormatter.RuntimeCommand(GetRuntimePath(), shell, [.. engine, .. arguments]);
     }
 
     // The pull behind a button of the dashboard, for the platform a run asks for. It goes through the runtime and not

@@ -48,7 +48,10 @@ public sealed class TerminalCommandTests
     [InlineData("tcp://192.168.1.5:2375", "tcp://192.168.1.5:2375")]
     [InlineData("http://localhost:2375", "tcp://localhost:2375")]
     [InlineData("http://[::1]:2375", "tcp://[::1]:2375")]
-    public void HostOption_WritesTheAddressAsTheCommandTakesIt(string daemon, string expected)
+    [InlineData("https://build:2376", "tcp://build:2376")]
+    [InlineData("ssh://user@build", null)]          // left to the command, which knows SSH
+    [InlineData("ssh://user@build:2222", null)]
+    public void HostOption_WritesTheAddressAsTheCommandTakesIt(string daemon, string? expected)
     {
         Assert.Equal(expected, DockerConnectionFactory.HostOption(new Uri(daemon)));
     }
