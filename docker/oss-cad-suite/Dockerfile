@@ -13,13 +13,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
 # of the extension.
-ARG RELEASE_TAG=2026-12-21
-ARG RELEASE_DATE=20261221
+ARG RELEASE_TAG=2026-12-29
+ARG RELEASE_DATE=20261229
 ARG ARCH=linux-x64
 # SHA-256 of the release asset for the pinned tag/date/arch, as GitHub reports it in the asset's
 # digest (GET /repos/YosysHQ/oss-cad-suite-build/releases/tags/<tag>). The build fails closed on a
 # mismatch.
-ARG OSS_CAD_SUITE_SHA256=1b4061d7cb9ee4ead1d36df36a153a7f4dbbd34a7ae9bc460a7009bb51c0bdb2
+ARG OSS_CAD_SUITE_SHA256=935fb0e620bffd4f59a9e117dc839195fd1f3e938354ede72e161779ea552c24
 
 # Download and verify integrity before extraction. bsdtar extracts, since the GNU tar of this base image
 # calls openat2, which the x86-64 emulation on Apple Silicon does not implement: there it ends with
