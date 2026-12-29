@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.10] - 2026-12-29
+
+Fixes faults of tool runs, of image pulls and of the Container Dashboard, such as a simulation with Verilator that did not start, a call of GHDL that counted as successful without being run, a changed Custom Daemon Socket that applied only after a restart, and an update of the toolchain that removed images of other projects. A run whose `.env` file or working directory leads out of its project now fails with an error that names it. The toolchain image is built from OSS CAD Suite 2026-12-29 with the current packages of Ubuntu; an image that is already there stays as it is until it is built again with Build Local Image. OneWare Studio 1.0.45 or later is still required.
+
 ### Changed
 
 - The toolchain image is built from the OSS CAD Suite release 2026-12-29, which Build Local Image offers as `Pinned 2026-12-29 (recommended)`, instead of 2026-12-21; the tarball is checked against the SHA-256 that GitHub reports for that release asset. The image takes 3.59 GB. Small designs were built with it for iCE40, ECP5, Gowin and GateMate, simulated with Icarus Verilog, Verilator and GHDL, and proven with SymbiYosys.
