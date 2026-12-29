@@ -150,6 +150,27 @@ public sealed class DaemonEndpointValidatorTests
         Assert.Equal((engines.PathOf(".rd/docker.sock"), "rancher desktop"), await engines.ProbeAsync());
     }
 
+    // With administrative access, Docker's own socket is a link to that of Rancher Desktop.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProbeUnixSockets_NamesRancherDesktopBehindTheSocketOfDocker(bool runs)
+    {
+        using var engines = new EngineFolders();
+        if (runs)
+        {
+            engines.Serve(".rd/docker.sock");
+        }
+        else
+        {
+            engines.LeaveBehind(".rd/docker.sock");
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(engines.PathOf(".docker/run/docker.sock"))!);
+        File.CreateSymbolicLink(engines.PathOf(".docker/run/docker.sock"), engines.PathOf(".rd/docker.sock"));
+
+        Assert.Equal((engines.PathOf(".docker/run/docker.sock"), "rancher desktop"), await engines.ProbeAsync());
+    }
+
     private const string PodmanMachineSocket = "tmp/podman/podman-machine-default-api.sock";
 
     /// <summary>A home folder of its own with the sockets of engines in it, and the probe over them alone.</summary>

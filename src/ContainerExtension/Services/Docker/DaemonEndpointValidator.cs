@@ -568,8 +568,8 @@ internal static partial class DaemonEndpointValidator
     }
 
     // The probe candidates carry a static label, but /var/run/docker.sock is commonly a symlink into a
-    // specific runtime's directory (OrbStack, Colima, Podman). Resolve the link chain so DetectedRuntime —
-    // and thus the dashboard's "Open Desktop" button, title, and offline guidance — names the real runtime
+    // specific runtime's directory (OrbStack, Colima, Rancher Desktop, Podman). Resolve the link chain so DetectedRuntime
+    // — and thus the dashboard's "Open Desktop" button, title, and offline guidance — names the real runtime
     // instead of the generic "docker" the path was merely reached through.
     private static string RefineRuntimeLabel(string socketPath, string defaultName)
     {
@@ -587,6 +587,7 @@ internal static partial class DaemonEndpointValidator
             var r = resolved.Replace('\\', '/');
             if (r.Contains("/.orbstack/", StringComparison.OrdinalIgnoreCase)) return "orbstack";
             if (r.Contains("/.colima/", StringComparison.OrdinalIgnoreCase)) return "colima";
+            if (r.Contains("/.rd/", StringComparison.OrdinalIgnoreCase)) return "rancher desktop";
             if (r.Contains("podman", StringComparison.OrdinalIgnoreCase)) return "podman";
         }
         catch
