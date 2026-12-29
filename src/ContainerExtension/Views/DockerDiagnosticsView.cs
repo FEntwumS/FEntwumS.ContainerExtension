@@ -824,32 +824,21 @@ public partial class DockerDiagnosticsView : UserControl
         // Stop any previously created timers to prevent accumulation on re-attach
         StopAutoRefreshTimer();
         _refreshCts = new CancellationTokenSource();
+        StartCountdown(ConfiguredRefreshInterval());
+    }
 
-        var interval = _settingsService.HasSetting(ContainerExtensionModule.DashboardRefreshSetting)
-          ? _settingsService.GetSettingValue<string>(ContainerExtensionModule.DashboardRefreshSetting)
-          : "Manual";
-        if (string.IsNullOrEmpty(interval) || string.Equals(interval, "Manual", StringComparison.Ordinal))
-        {
-            _countdownText.Text = "";
-            return;
-        }
+    private int ConfiguredRefreshInterval() => RefreshInterval.SecondsOf(
+        _settingsService.HasSetting(ContainerExtensionModule.DashboardRefreshSetting)
+            ? _settingsService.GetSettingValue<string>(ContainerExtensionModule.DashboardRefreshSetting)
+            : null);
 
-        if (interval.EndsWith("s", StringComparison.OrdinalIgnoreCase) &&
-            int.TryParse(interval.AsSpan(0, interval.Length - 1), out var secs))
-        {
-            _refreshIntervalSeconds = secs;
-        }
-        else if (interval.EndsWith("m", StringComparison.OrdinalIgnoreCase) &&
-                 int.TryParse(interval.AsSpan(0, interval.Length - 1), out var mins))
-        {
-            _refreshIntervalSeconds = mins * 60;
-        }
-        else
-        {
-            _refreshIntervalSeconds = 0;
-        }
-
-        if (_refreshIntervalSeconds <= 0)
+    // Replaces the countdown alone: a refresh under way goes on, since a cancelled one shows the daemon as offline.
+    private void StartCountdown(int intervalSeconds)
+    {
+        _autoRefreshTimer?.Stop();
+        _autoRefreshTimer = null;
+        _refreshIntervalSeconds = intervalSeconds;
+        if (_refreshIntervalSeconds == 0)
         {
             _countdownText.Text = "";
             return;
@@ -1006,6 +995,14 @@ public partial class DockerDiagnosticsView : UserControl
         if (!IsVisible || !_hasAttached)
         {
             return;
+        }
+
+        // Saving the settings starts a refresh, so a changed Dashboard Refresh takes hold here, also when that refresh
+        // ends below because another one is under way.
+        var interval = ConfiguredRefreshInterval();
+        if (_refreshCts != null && interval != _refreshIntervalSeconds)
+        {
+            StartCountdown(interval);
         }
 
         if (System.Threading.Interlocked.CompareExchange(ref _isRefreshingFlag, 1, 0) != 0)
