@@ -1185,7 +1185,7 @@ public sealed class ContainerExtensionTests : IDisposable
         var result1 = DockerCommandBuilder.MapPathToContainer("--work=/work/.oneware/ghdl-dummy/ghdl", "/workspace/myproj");
         Assert.Equal("--work=ghdl", result1);
 
-        var result2 = DockerCommandBuilder.MapPathToContainer("-work=C:\\windows\\path\\libname", "/workspace/myproj");
+        var result2 = DockerCommandBuilder.MapPathToContainer("-work=" + HostAbs("windows/path/libname"), "/workspace/myproj");
         Assert.Equal("-work=libname", result2);
     }
 
@@ -1746,7 +1746,7 @@ public sealed class ContainerExtensionTests : IDisposable
             "test_image", command, null!, null, null, (c, l) => { });
 
         var shellCmd = string.Join(" ", param.Cmd!);
-        Assert.Equal("ghdl file/name.vhd", shellCmd);
+        Assert.Equal(OperatingSystem.IsWindows() ? "ghdl file/name.vhd" : @"ghdl file\name.vhd", shellCmd);
     }
 
     [Theory]

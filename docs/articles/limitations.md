@@ -173,11 +173,11 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
   named-pipe server-process trust verification on Windows, socket-owner checks on Unix,
   critical-path bind blocking, workspace path containment that fails a run on a path argument it
   recognizes as a path outside the mounted folder (a path on its own or after `=` counts only when it
-  holds a `/` or `\`, is rooted, starts with `~/` or `~\` or follows `--workdir=`, so a bare `..`
+  holds a `/`, on Windows also a `\`, is rooted or follows `--workdir=`, so a bare `..`
   reaches the tool unchecked, and a value that holds `://`, such as a URL, can reach the tool
   unchecked; a path attached directly to an option, without `=` and other than a path after `-P` or a
-  rooted, `~/` or `~\` path after `-o`, such as `-I/abs/include`, is checked only when it holds a `/`
-  or `\` and only as a whole, its option letters read as its first folder, so a `..` right after them
+  rooted or `~/` path after `-o`, such as `-I/abs/include`, is checked only when it holds such a
+  separator and only as a whole, its option letters read as its first folder, so a `..` right after them
   can lead the tool up to two levels further up than the check sees;
   [Workspace Access](configuration.md#workspace-access) gives the full rule), unprivileged containers
   only (`--cap-drop=ALL`, `--security-opt no-new-privileges`, a PID-count cap), SSRF gating on

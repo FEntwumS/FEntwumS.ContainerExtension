@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On Linux and macOS, a backslash in an argument reaches the tool as it is, as in a native run. Previously, every backslash became a slash, so the Yosys pattern `t:\$mul` arrived as `t:/$mul`, and a check such as `select -assert-none t:\$mul` passed on a design with a multiplier. A Windows path such as `rtl\top.v` in an argument is therefore no path on Linux and macOS anymore. On Windows nothing changes: every backslash still becomes a slash.
+
+### Tests
+
+- New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows.
+
 ## [1.2.10] - 2026-12-29
 
 Fixes faults of tool runs, of image pulls and of the Container Dashboard, such as a simulation with Verilator that did not start, a call of GHDL that counted as successful without being run, a changed Custom Daemon Socket that applied only after a restart, and an update of the toolchain that removed images of other projects. A run whose `.env` file or working directory leads out of its project now fails with an error that names it. The toolchain image is built from OSS CAD Suite 2026-12-29 with the current packages of Ubuntu; an image that is already there stays as it is until it is built again with Build Local Image. OneWare Studio 1.0.45 or later is still required.

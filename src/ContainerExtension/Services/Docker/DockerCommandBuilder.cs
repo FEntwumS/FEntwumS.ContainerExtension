@@ -230,8 +230,7 @@ internal static class DockerCommandBuilder
             rawExePath = "container-run";
         }
         rawExePath = HealEscapedPaths(rawExePath);
-        var executablePath = NormalizeSeparators(rawExePath);
-        var executable = Path.GetFileName(executablePath);
+        var executable = Path.GetFileName(rawExePath.Replace('\\', '/'));
 
         // OneWare hands us the host tool path, which on Windows carries sometimes contains ".exe" suffix
         // (e.g. ".../ghdl/bin/ghdl.exe"). The container is always Linux, where the binary is
@@ -309,20 +308,20 @@ internal static class DockerCommandBuilder
 
                     foreach (var rawSeg in segments)
                     {
-                        var segment = rawSeg.Trim('"', '\'', '\r', '\n', ' ');
+                        // Where a backslash is no separator, it escapes: the quotes of -DDUMP=\"wave/top.vcd\" are no part of
+                        // the path, and a word that holds another backslash is an escaped name.
+                        var word = BackslashSeparates ? rawSeg : rawSeg.Replace("\\\"", "\"", StringComparison.Ordinal);
+                        var segment = word.Trim('"', '\'', '\r', '\n', ' ');
                         // An option, a plusarg such as +incdir+rtl/inc or a URL is no path.
-                        if (string.IsNullOrEmpty(segment) || segment.StartsWith('-') ||
+                        if (string.IsNullOrEmpty(segment) || segment.StartsWith('-') || (!BackslashSeparates && segment.Contains('\\')) ||
                             (segment.StartsWith('+') && segment.IndexOf('+', 1) > 0) || segment.Contains("://", StringComparison.Ordinal))
                         {
                             continue;
                         }
 
-                        if (segment.Contains('/') || segment.Contains('\\'))
+                        if (HoldsSeparator(segment))
                         {
-                            var potentialPath = segment;
-                            var dir = (potentialPath.EndsWith('/') || potentialPath.EndsWith('\\'))
-                              ? potentialPath
-                              : Path.GetDirectoryName(potentialPath);
+                            var dir = Path.EndsInDirectorySeparator(segment) ? segment : Path.GetDirectoryName(segment);
 
                             if (!string.IsNullOrWhiteSpace(dir))
                             {
@@ -486,14 +485,14 @@ internal static class DockerCommandBuilder
                 string mapped;
                 if (isWorkValue)
                 {
-                    var normalized = a.Replace('\\', '/');
+                    var normalized = WithForwardSlashes(a);
                     var libName = Path.GetFileName(normalized.TrimEnd('/'));
                     var mappedLib = FindLibraryForDirectory(workingDirFull, normalized);
                     mapped = !string.IsNullOrWhiteSpace(mappedLib) ? mappedLib : (string.IsNullOrWhiteSpace(libName) ? "work" : libName);
                 }
                 else if (isGhdlMakeOrElabOrRun && (a.EndsWith(".vhd", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".vhdl", StringComparison.OrdinalIgnoreCase)))
                 {
-                    var normalized = a.Replace('\\', '/');
+                    var normalized = WithForwardSlashes(a);
                     var baseName = Path.GetFileNameWithoutExtension(normalized);
                     mapped = string.IsNullOrWhiteSpace(baseName) ? a : baseName;
                 }
@@ -511,9 +510,10 @@ internal static class DockerCommandBuilder
                 }
 
                 // Each mapped token becomes one argv element. No shell escaping or quoting is applied:
-                // the token is delivered verbatim to the program through execve, exactly as OneWare's
-                // native execution would, so shell metacharacters are inert data rather than syntax.
-                cmdTokens.Add(NormalizeSeparators(mapped));
+                // the token is delivered to the program through execve, as OneWare's native execution
+                // would, so shell metacharacters are inert data rather than syntax. Only a carriage
+                // return, left over from a list with Windows line ends, is dropped.
+                cmdTokens.Add(WithForwardSlashes(mapped.Replace("\r", "", StringComparison.Ordinal)));
             }
 
             if (outsideMount.Count > 0)
@@ -760,7 +760,7 @@ internal static class DockerCommandBuilder
     // other path is taken relative to the working directory. Null for a container path that leaves /workspace.
     private static string? HostFolderOf(string dir, ContainerMount mount)
     {
-        var unix = dir.Replace('\\', '/');
+        var unix = WithForwardSlashes(dir);
         if (!IsContainerSpacePath(unix, mount))
         {
             return Path.GetFullPath(Path.Combine(mount.WorkingDirFull, dir));
@@ -1379,7 +1379,7 @@ internal static class DockerCommandBuilder
         {
             return true;
         }
-        if (Path.IsPathRooted(span) || span.ContainsAny('/', '\\'))
+        if (Path.IsPathRooted(span) || HoldsSeparator(span))
         {
             return true;
         }
@@ -1598,7 +1598,7 @@ internal static class DockerCommandBuilder
         var containerWorkingDir = ContainerWorkDir;
         if (!PathsEqual(workingDirCanonical, rootCanonical))
         {
-            var relative = workingDirCanonical[WithTrailingSeparator(rootCanonical).Length..].Replace('\\', '/').TrimEnd('/');
+            var relative = WithForwardSlashes(workingDirCanonical[WithTrailingSeparator(rootCanonical).Length..]).TrimEnd('/');
             containerWorkingDir = $"{ContainerWorkDir}/{relative}";
         }
 
@@ -1837,12 +1837,12 @@ internal static class DockerCommandBuilder
             {
                 var optionPrefix = path[..(eqIdx + 1)];
                 var suffix = path[(eqIdx + 1)..];
-                if (!string.IsNullOrWhiteSpace(suffix) && (suffix.Contains('/') || suffix.Contains('\\') || Path.IsPathRooted(suffix) || optionPrefix.Equals("--workdir=", StringComparison.Ordinal)))
+                if (!string.IsNullOrWhiteSpace(suffix) && (HoldsSeparator(suffix) || Path.IsPathRooted(suffix) || optionPrefix.Equals("--workdir=", StringComparison.Ordinal)))
                 {
                     // Special case for GHDL work library path passed to --work=
                     if (optionPrefix.Equals("--work=", StringComparison.OrdinalIgnoreCase) || optionPrefix.Equals("-work=", StringComparison.OrdinalIgnoreCase))
                     {
-                        var normalized = suffix.Replace('\\', '/');
+                        var normalized = WithForwardSlashes(suffix);
                         var libName = Path.GetFileName(normalized.TrimEnd('/'));
                         var mappedLib = FindLibraryForDirectory(mount.WorkingDirFull, normalized);
                         var finalLibName = !string.IsNullOrWhiteSpace(mappedLib) ? mappedLib : (string.IsNullOrWhiteSpace(libName) ? "work" : libName);
@@ -1909,8 +1909,8 @@ internal static class DockerCommandBuilder
     // its own paths; a host path elsewhere below /workspace is read as a path in the container.
     private static bool IsContainerSpacePath(string normalizedPath, ContainerMount mount)
     {
-        var rootUnix = mount.RootCanonical.Replace('\\', '/');
-        var rootNormalizedUnix = WithTrailingSeparator(mount.RootCanonical).Replace('\\', '/');
+        var rootUnix = WithForwardSlashes(mount.RootCanonical);
+        var rootNormalizedUnix = WithForwardSlashes(WithTrailingSeparator(mount.RootCanonical));
         return (normalizedPath.StartsWith(ContainerWorkDir + "/", StringComparison.Ordinal) || normalizedPath.Equals(ContainerWorkDir, StringComparison.Ordinal))
             && !normalizedPath.StartsWith(rootNormalizedUnix, HostPathComparison)
             && !normalizedPath.Equals(rootUnix, HostPathComparison);
@@ -1926,7 +1926,7 @@ internal static class DockerCommandBuilder
 
         var osComparison = HostPathComparison;
 
-        var normalizedPath = path.Replace('\\', '/');
+        var normalizedPath = WithForwardSlashes(path);
 
         if (IsContainerSpacePath(normalizedPath, mount))
         {
@@ -1951,7 +1951,7 @@ internal static class DockerCommandBuilder
 
         if (fullPath.StartsWith(rootNormalized, osComparison))
         {
-            var relativePath = fullPath[rootNormalized.Length..].Replace('\\', '/');
+            var relativePath = WithForwardSlashes(fullPath[rootNormalized.Length..]);
             return $"{ContainerWorkDir}/{relativePath}";
         }
         if (fullPath.Equals(rootCanonical, osComparison))
@@ -1969,7 +1969,7 @@ internal static class DockerCommandBuilder
              path.StartsWith("/lib/", StringComparison.Ordinal) ||
              path.StartsWith("/lib64/", StringComparison.Ordinal)))
         {
-            return path.Replace('\\', '/');
+            return normalizedPath;
         }
         return null;
     }
@@ -2037,17 +2037,19 @@ internal static class DockerCommandBuilder
         return result;
     }
 
-    private static string NormalizeSeparators(string val)
-    {
-        if (string.IsNullOrEmpty(val)) return val;
-        var hasCr = val.Contains('\r');
-        var hasBackslash = val.Contains('\\');
-        if (!hasCr && !hasBackslash) return val;
-        var result = val;
-        if (hasCr) result = result.Replace("\r", "", StringComparison.Ordinal);
-        if (hasBackslash) result = result.Replace('\\', '/');
-        return result;
-    }
+    // The container is Linux, where "/" alone separates folders. A backslash becomes one only where the host reads it as
+    // a separator too, on Windows. On Linux and macOS it belongs to the argument, such as the escaped name \top of Yosys,
+    // and a drive letter is no exception: in the Yosys pattern t:\$mul the t is no drive.
+    private static bool BackslashSeparates => Path.DirectorySeparatorChar == '\\';
+
+    private static string WithForwardSlashes(string value) => value.Replace(Path.DirectorySeparatorChar, '/');
+
+    private static bool HoldsSeparator(ReadOnlySpan<char> value) =>
+        value.ContainsAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    // A path from the root of the file system or, as a shell writes it, from the home folder.
+    private static bool IsRootedOrBelowHome(string value) =>
+        Path.IsPathRooted(value) || (value is ['~', var next, ..] && HoldsSeparator([next]));
 
     internal static string HealEscapedPaths(string path)
     {
@@ -2197,7 +2199,7 @@ internal static class DockerCommandBuilder
         {
             return false;
         }
-        if (Path.IsPathRooted(arg) || arg.StartsWith("~/", StringComparison.Ordinal) || arg.StartsWith("~\\", StringComparison.Ordinal))
+        if (IsRootedOrBelowHome(arg))
         {
             return true;
         }
@@ -2211,7 +2213,7 @@ internal static class DockerCommandBuilder
             {
                 return false;
             }
-            if (Path.IsPathRooted(s) || s.StartsWith("~/", StringComparison.Ordinal) || s.StartsWith("~\\", StringComparison.Ordinal))
+            if (IsRootedOrBelowHome(s))
             {
                 prefix = p;
                 pathPart = s;
@@ -2222,7 +2224,7 @@ internal static class DockerCommandBuilder
         if (arg.StartsWith("-P", StringComparison.Ordinal) && arg.Length > 2)
         {
             var s = arg[2..];
-            if (Path.IsPathRooted(s) || s.StartsWith("~/", StringComparison.Ordinal) || s.StartsWith("~\\", StringComparison.Ordinal))
+            if (IsRootedOrBelowHome(s))
             {
                 prefix = "-P";
                 pathPart = s;
@@ -2232,7 +2234,7 @@ internal static class DockerCommandBuilder
         if (arg.StartsWith("-o", StringComparison.Ordinal) && arg.Length > 2)
         {
             var s = arg[2..];
-            if (Path.IsPathRooted(s) || s.StartsWith("~/", StringComparison.Ordinal) || s.StartsWith("~\\", StringComparison.Ordinal))
+            if (IsRootedOrBelowHome(s))
             {
                 prefix = "-o";
                 pathPart = s;
@@ -2332,7 +2334,7 @@ internal static class DockerCommandBuilder
                 return null;
             }
 
-            var targetDir = dirPath.Replace('\\', '/').Trim('/');
+            var targetDir = WithForwardSlashes(dirPath).Trim('/');
             var targetDirName = Path.GetFileName(targetDir);
 
             using (var fs = new FileStream(projFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
