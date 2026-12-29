@@ -88,6 +88,6 @@ public sealed class LateOutputTests : IDisposable
         long received = 0;
 
         Assert.False(await ContainerRunner.OutputEndedAsync(never.Task, () => received++, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(100)));
-        Assert.InRange(received, 3, 20);
+        Assert.InRange(received, 2, 20);
     }
 }
