@@ -51,11 +51,11 @@ public partial class DockerDiagnosticsView : UserControl
 
     // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there. Building
     // the command can wait for the engine; the terminal is then started on the thread of the caller, the UI thread.
-    private async Task<TerminalExecutionResult> RunInTerminalAsync(int minutes, params string[] arguments)
+    private async Task<TerminalExecutionResult> RunInTerminalAsync(TimeSpan limit, params string[] arguments)
     {
         var command = await _strategy.RuntimeCommandAsync(Services.Docker.DockerRunCommandFormatter.HostShell, arguments, CancellationToken.None).ConfigureAwait(true);
         return await _terminalService.ExecuteInTerminalAsync(TerminalLineReset + command, ContainerExtensionModule.DashboardTitle,
-            showInUi: true, timeout: TimeSpan.FromMinutes(minutes), cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            showInUi: true, timeout: limit, cancellationToken: CancellationToken.None).ConfigureAwait(false);
     }
 
     // Pulls an image in the terminal; null when it is none to pull, which the status line then says. Registry tags are
@@ -73,7 +73,7 @@ public partial class DockerDiagnosticsView : UserControl
             return null;
         }
         ShowTemporaryStatus($"Pulling '{image}' in terminal...");
-        return await RunInTerminalAsync(minutes: 5, _strategy.PullArguments(image)).ConfigureAwait(false);
+        return await RunInTerminalAsync(TerminalReport.DownloadLimit, _strategy.PullArguments(image)).ConfigureAwait(false);
     }
 
     private readonly StackPanel _statusContent;
@@ -1912,7 +1912,13 @@ public partial class DockerDiagnosticsView : UserControl
         {
             try
             {
-                await PullInTerminalAsync(_strategy.GetDefaultImage()).ConfigureAwait(false);
+                var image = _strategy.GetDefaultImage();
+                if (await PullInTerminalAsync(image).ConfigureAwait(false) is { } pull)
+                {
+                    // Stays until it is closed: a pull can take longer than somebody watches it.
+                    var (message, isError) = TerminalReport.For($"Pull of '{image}'", pull);
+                    ShowTemporaryStatus(message, isError, isTemporary: false);
+                }
             }
             catch (Exception ex)
             {
@@ -1999,23 +2005,20 @@ public partial class DockerDiagnosticsView : UserControl
                 }
 
                 buildArgs.AddRange(["-t", tag, "-f", dockerfilePath, buildContextDir]);
-                var build = await RunInTerminalAsync(minutes: 20, [.. buildArgs]).ConfigureAwait(false);
+                var build = await RunInTerminalAsync(TerminalReport.DownloadLimit, [.. buildArgs]).ConfigureAwait(false);
+                var (message, isError) = TerminalReport.For($"Build of '{tag}'", build);
 
-                if (setAsDefault)
+                // Only promote the freshly-built image to the default once the build actually succeeded —
+                // the terminal reports a real exit code, so a failed/timed-out build leaves the default intact.
+                if (setAsDefault && !isError)
                 {
-                    // Only promote the freshly-built image to the default once the build actually succeeded —
-                    // the terminal reports a real exit code, so a failed/timed-out build leaves the default intact.
-                    if (!build.TimedOut && build.ExitCode == 0)
-                    {
-                        _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, tag);
-                        ShowTemporaryStatus($"Built and set '{tag}' as the default toolchain image.", isError: false, isTemporary: false);
-                        _ = RefreshAllSafeAsync();
-                    }
-                    else
-                    {
-                        var why = build.TimedOut ? "timed out" : $"exit code {build.ExitCode}";
-                        ShowTemporaryStatus($"Build {why}; default image left unchanged.", isError: true);
-                    }
+                    _settingsService.SetSettingValue(ContainerExtensionModule.DefaultImageSetting, tag);
+                    ShowTemporaryStatus($"Built and set '{tag}' as the default toolchain image.", isError: false, isTemporary: false);
+                    _ = RefreshAllSafeAsync();
+                }
+                else
+                {
+                    ShowTemporaryStatus(setAsDefault ? $"{message} The default image is left unchanged." : message, isError, isTemporary: false);
                 }
             }
             catch (Exception ex)
@@ -2070,7 +2073,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning unused images in terminal...");
-                await RunInTerminalAsync(minutes: 2, "image", "prune", "-a", "-f").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "image", "prune", "-a", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2093,7 +2096,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Running Hello-World test in terminal...");
-                await RunInTerminalAsync(minutes: 2, "run", "--rm", "hello-world").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "run", "--rm", "hello-world").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2107,7 +2110,7 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 ShowTemporaryStatus("Querying Engine Info in terminal...");
-                await RunInTerminalAsync(minutes: 1, "info").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(1), "info").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2126,7 +2129,7 @@ public partial class DockerDiagnosticsView : UserControl
                     return;
                 }
                 ShowTemporaryStatus("Pruning system in terminal...");
-                await RunInTerminalAsync(minutes: 2, "system", "prune", "-f").ConfigureAwait(false);
+                await RunInTerminalAsync(TimeSpan.FromMinutes(2), "system", "prune", "-f").ConfigureAwait(false);
             }
             catch (Exception ex)
             {

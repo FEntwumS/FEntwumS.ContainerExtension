@@ -43,7 +43,8 @@ If the search finds nothing, first add the manifest link
 2. Build the toolchain image once: in the Container Dashboard, choose **Build Local Image**, keep the pinned
    version and click **Build**. The build runs in OneWare's terminal and produces
    `fentwums/oss-cad-suite:latest`, the default image for all tools; it is not published to any registry, so it cannot be pulled.
-   The build downloads about 690 MB, and the image takes about 3.5 GB on disk; the build cache of the engine comes on top
+   The build downloads about 690 MB, and the image takes about 3.5 GB on disk; the build cache of the engine comes on top.
+   A line in the dashboard says when the build is complete or has failed; a build or a pull that takes longer than 3 hours is stopped
 3. Under **Extras > Settings > Binary Management > Execution Strategy**, switch the tool from `NativeExecutionStrategy` to `DockerExecutionStrategy` (OneWare lists the raw strategy keys)
 4. Run the tool (e.g., GHDL Analyze). The extension will:
    - Pull the tool's image if it comes from a registry and is not cached yet
