@@ -22,8 +22,16 @@ public sealed class TerminalReportTests
     public void For_ATimeout_NamesItWhateverTheExitCodeIs()
     {
         var expected = ("Pull of 'hdlc/impl:latest' timed out after 3 hours.", true);
-        Assert.Equal(expected, TerminalReport.For("Pull of 'hdlc/impl:latest'", new TerminalExecutionResult("", -1, TimedOut: true)));
-        Assert.Equal(expected, TerminalReport.For("Pull of 'hdlc/impl:latest'", new TerminalExecutionResult("", 0, TimedOut: true)));
+        Assert.Equal(expected, TerminalReport.For("Pull of 'hdlc/impl:latest'", new TerminalExecutionResult("", -1, TimedOut: true), TerminalReport.DownloadLimit));
+        Assert.Equal(expected, TerminalReport.For("Pull of 'hdlc/impl:latest'", new TerminalExecutionResult("", 0, TimedOut: true), TerminalReport.DownloadLimit));
+    }
+
+    // OneWare 1.0.48 waits 30 seconds for the shell of its terminal and then reports a timeout as well.
+    [Fact]
+    public void For_ATerminalThatDidNotStart_DoesNotNameTheLimit()
+    {
+        Assert.Equal(("Pull of 'hdlc/impl:latest' did not run, since OneWare Studio could not start its terminal. Try it again.", true),
+            TerminalReport.For("Pull of 'hdlc/impl:latest'", new TerminalExecutionResult("[terminal could not be started]", -1, TimedOut: true), TimeSpan.FromSeconds(30)));
     }
 
     [Theory]
@@ -32,7 +40,7 @@ public sealed class TerminalReportTests
     [InlineData(-1)]
     public void For_AFailure_NamesTheExitCode(int exitCode)
     {
-        var (message, isError) = TerminalReport.For("Build of 'tool:local'", new TerminalExecutionResult("", exitCode, TimedOut: false));
+        var (message, isError) = TerminalReport.For("Build of 'tool:local'", new TerminalExecutionResult("", exitCode, TimedOut: false), TimeSpan.FromSeconds(30));
         Assert.Equal($"Build of 'tool:local' failed with exit code {exitCode}. The terminal shows the reason.", message);
         Assert.True(isError);
     }
@@ -41,6 +49,6 @@ public sealed class TerminalReportTests
     public void For_ASuccess_IsNoError()
     {
         Assert.Equal(("Build of 'tool:local' is complete.", false),
-            TerminalReport.For("Build of 'tool:local'", new TerminalExecutionResult("", 0, TimedOut: false)));
+            TerminalReport.For("Build of 'tool:local'", new TerminalExecutionResult("", 0, TimedOut: false), TimeSpan.FromSeconds(30)));
     }
 }

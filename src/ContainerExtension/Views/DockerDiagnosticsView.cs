@@ -1364,7 +1364,7 @@ public partial class DockerDiagnosticsView : UserControl
                 if (pull.TimedOut || pull.ExitCode != 0)
                 {
                     // A failed pull must not remove an image; surface the failure and keep existing layers intact.
-                    var detail = pull.TimedOut ? "the operation timed out" : $"exit code {pull.ExitCode}";
+                    var detail = pull.TimedOut ? "the pull timed out or the terminal did not start" : $"exit code {pull.ExitCode}";
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                     {
                         btn.Content = "Error";
@@ -1928,10 +1928,11 @@ public partial class DockerDiagnosticsView : UserControl
             try
             {
                 var image = _strategy.GetDefaultImage();
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (await PullInTerminalAsync(image).ConfigureAwait(false) is { } pull)
                 {
                     // Stays until it is closed: a pull can take longer than somebody watches it.
-                    var (message, isError) = TerminalReport.For($"Pull of '{image}'", pull);
+                    var (message, isError) = TerminalReport.For($"Pull of '{image}'", pull, System.Diagnostics.Stopwatch.GetElapsedTime(started));
                     ShowTemporaryStatus(message, isError, isTemporary: false);
                 }
             }
@@ -2020,8 +2021,9 @@ public partial class DockerDiagnosticsView : UserControl
                 }
 
                 buildArgs.AddRange(["-t", tag, "-f", dockerfilePath, buildContextDir]);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var build = await RunInTerminalAsync(TerminalReport.DownloadLimit, [.. buildArgs]).ConfigureAwait(false);
-                var (message, isError) = TerminalReport.For($"Build of '{tag}'", build);
+                var (message, isError) = TerminalReport.For($"Build of '{tag}'", build, System.Diagnostics.Stopwatch.GetElapsedTime(started));
 
                 // Only promote the freshly-built image to the default once the build actually succeeded —
                 // the terminal reports a real exit code, so a failed/timed-out build leaves the default intact.
