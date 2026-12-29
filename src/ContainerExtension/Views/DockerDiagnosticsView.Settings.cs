@@ -297,8 +297,8 @@ public partial class DockerDiagnosticsView
         {
             Content = "Save Settings",
             FontWeight = FontWeight.SemiBold,
-            Background = AccentColor,
-            Foreground = OnAccentColor,
+            Background = AccentFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius,
             IsDefault = true

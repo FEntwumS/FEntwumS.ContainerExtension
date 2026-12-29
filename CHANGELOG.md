@@ -10,9 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On Linux and macOS, a backslash in an argument reaches the tool as it is, as in a native run. Previously, every backslash became a slash, so the Yosys pattern `t:\$mul` arrived as `t:/$mul`, and a check such as `select -assert-none t:\$mul` passed on a design with a multiplier. A Windows path such as `rtl\top.v` in an argument is therefore no path on Linux and macOS anymore. On Windows nothing changes: every backslash still becomes a slash.
 
+### Fixed
+
+- The open Container Dashboard follows a change of the color scheme. Previously, its cards kept the background of the old scheme while most of their texts took the color of the new one, so both were dark or both light until the dashboard was opened again.
+- Every text to which the Container Dashboard gives its color, in its banner, its dialogs and the log window too, has a contrast of at least 4.5:1 in the dark and in the light scheme, as WCAG 2.2 asks for text of this size. Previously, section titles, column heads and the buttons **Save Settings** and **Build** had less than 3:1 in the light scheme. The colors are those of the host's theme, made darker or lighter as far as needed.
+
 ### Tests
 
 - New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows.
+- New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 
 ## [1.2.10] - 2026-12-29
 

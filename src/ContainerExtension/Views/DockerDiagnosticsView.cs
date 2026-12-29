@@ -136,7 +136,6 @@ public partial class DockerDiagnosticsView : UserControl
     private IList<Docker.DotNet.Models.ImagesListResponse> _cachedImages = Array.Empty<Docker.DotNet.Models.ImagesListResponse>();
     private bool _showAllImages;
     private (int imageCount, long totalSizeBytes, long reclaimableBytes) _cachedDiskUsage;
-    private Docker.DotNet.Models.SystemInfoResponse? _cachedSystemInfo; // last non-null snapshot, for theme repaints
 
     // Search/Filter State
     private string _searchFilter = "";
@@ -163,12 +162,11 @@ public partial class DockerDiagnosticsView : UserControl
         _terminalService = serviceProvider.Resolve<ITerminalManagerService>();
         InitializeContainerCommands();
 
-        // Resolve the IDE's theme background brush
-        UpdateBackgroundBrush();
-
-        // Register to ActualThemeVariantChanged to repaint when the host theme is toggled.
-        // Held in a field so it can be detached in DetachedFromVisualTree (lifecycle hygiene).
-        _themeChangedHandler = (sender, args) => UpdateThemeColors();
+        // The palette is taken from the host's theme here, on every attach and with every change of the theme while the
+        // dashboard is open. Held in a field so it can be detached in DetachedFromVisualTree (lifecycle hygiene).
+        InitializeBrushes();
+        Background = SubCardBg;
+        _themeChangedHandler = (_, _) => InitializeBrushes();
         ActualThemeVariantChanged += _themeChangedHandler;
 
         _pluginVersion = CachedPluginVersion;
@@ -550,7 +548,9 @@ public partial class DockerDiagnosticsView : UserControl
             }
             _detachCleanupCts = null;
 
-            // Re-arm the theme handler detached on the previous teardown (idempotent: detach first).
+            // Re-arm the theme handler detached on the previous teardown (idempotent: detach first). The theme can have
+            // changed since.
+            InitializeBrushes();
             ActualThemeVariantChanged -= _themeChangedHandler;
             ActualThemeVariantChanged += _themeChangedHandler;
 
@@ -617,74 +617,6 @@ public partial class DockerDiagnosticsView : UserControl
                 }
             }, TaskScheduler.Default);
         };
-    }
-
-    private void UpdateBackgroundBrush()
-    {
-        object? bgRes = null;
-        Application.Current?.TryFindResource("ThemeBackgroundBrushOp", Application.Current.ActualThemeVariant, out bgRes);
-        bgRes ??= Application.Current?.FindResource("ThemeBackgroundBrushOp");
-        Background = (bgRes as IBrush) ?? Brushes.Transparent;
-    }
-
-    private void UpdateThemeColors()
-    {
-        UpdateBackgroundBrush();
-        UIBuilderHelpers.InitializeBrushes();
-
-        // Repaint static elements using the new brushes
-        _headerTitle.Foreground = FontColor;
-        _searchBox.Foreground = FontColor;
-        _lastRefreshedText.Foreground = MutedColor;
-        _countdownText.Foreground = MutedColor;
-        _refreshIndicator.Background = GreenColor;
-
-        // Repaint the data sections from cached state rather than re-querying the daemon: a
-        // light/dark toggle must never trigger network I/O just to recolor the UI.
-        RepaintSectionsFromCache();
-    }
-
-    /// <summary>
-    /// Rebuilds the data-driven sections using the last cached daemon snapshot so a theme change
-    /// recolors every row without a Docker round-trip. Fingerprints are reset so the populate
-    /// methods do not short-circuit on unchanged data.
-    /// </summary>
-    private void RepaintSectionsFromCache()
-    {
-        IList<Docker.DotNet.Models.ContainerListResponse> containers;
-        IList<Docker.DotNet.Models.ImagesListResponse> images;
-        (int imageCount, long totalSizeBytes, long reclaimableBytes) diskUsage;
-        lock (_cachedDataLock)
-        {
-            containers = _cachedContainers;
-            images = _cachedImages;
-            diskUsage = _cachedDiskUsage;
-        }
-
-        // Force a rebuild even though the underlying data is unchanged.
-        _lastContainerFingerprint = 0;
-        _lastImageFingerprint = 0;
-        _lastTelemetryFingerprint = 0;
-
-        try
-        {
-            PopulateStatus(_wasDockerOnline == true, _cachedSystemInfo);
-            if (_wasDockerOnline == true)
-            {
-                PopulateContainers(containers);
-                PopulateImages(images, diskUsage);
-            }
-            else
-            {
-                PopulateOfflineSections();
-            }
-            PopulateConfig(_strategy.GetActiveSettingsSummary());
-            _ = PopulateTelemetryAsync();
-        }
-        catch (Exception ex)
-        {
-            ContainerTelemetry.TrackError("DockerDiagnosticsView", "RepaintSectionsFromCache", ex);
-        }
     }
 
     // Drag & Drop Handlers for Search Box
@@ -1110,12 +1042,6 @@ public partial class DockerDiagnosticsView : UserControl
 
         // KPI metrics (online state). The daemon is reachable here even when info is null (degraded:
         // /info failed but the liveness ping in RefreshAllAsync succeeded), so the card stays green.
-        // Cache the last non-null system info so a theme repaint (RepaintSectionsFromCache) can render it
-        // without a daemon round-trip, instead of falsely reporting it temporarily unavailable.
-        if (info != null)
-        {
-            _cachedSystemInfo = info;
-        }
         _metricDaemonStatusText.Text = "Online";
         _metricDaemonDetailText.Text = info != null
             ? $"{info.Name ?? "Connected"} ({_strategy.DetectedRuntime})"
@@ -2316,8 +2242,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = confirmLabel,
             FontWeight = FontWeight.SemiBold,
-            Background = RedColor,
-            Foreground = OnAccentColor,
+            Background = RedFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius
         };
@@ -2496,8 +2422,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = "Build",
             FontWeight = FontWeight.SemiBold,
-            Background = AccentColor,
-            Foreground = OnAccentColor,
+            Background = AccentFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius,
             // Enter confirms the primary build action; safe here (non-destructive).
@@ -2519,8 +2445,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = "Build & Set Default",
             FontWeight = FontWeight.SemiBold,
-            Background = AccentColor,
-            Foreground = OnAccentColor,
+            Background = AccentFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius
         };
