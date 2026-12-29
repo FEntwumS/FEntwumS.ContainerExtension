@@ -12,6 +12,7 @@ namespace ContainerExtension.UnitTests;
 public sealed class BackslashArgumentTests : IDisposable
 {
     private const string UnixOnly = "On Windows a backslash separates folders.";
+    private const string WindowsOnly = "Only Windows reads a backslash as a separator and a letter with a colon as a drive.";
 
     private readonly string _parent = Path.Combine(Path.GetTempPath(), "bs_" + Guid.NewGuid().ToString("N"));
     private readonly string _project;
@@ -119,13 +120,31 @@ public sealed class BackslashArgumentTests : IDisposable
     [InlineData(@"rtl\top.v", "rtl/top.v")]
     [InlineData(@"--input=rtl\top.v", "--input=rtl/top.v")]
     [InlineData(@"read_verilog rtl\top.v; synth", "read_verilog rtl/top.v; synth")]
+    [InlineData(@"select -assert-none top/\u_core", "select -assert-none top//u_core")]
     public void OnWindows_ABackslashSeparatesFolders(string argument, string expected)
     {
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Skip("Only Windows reads a backslash as a separator.");
+            Assert.Skip(WindowsOnly);
         }
 
         Assert.Equal(expected, Delivered("yosys", argument));
+    }
+
+    // Windows reads the letter and the colon of the pattern as a drive and the escaped name as a path from the root of one.
+    [Theory]
+    [InlineData(@"t:\$mul")]
+    [InlineData("t:$mul")]
+    [InlineData(@"\u_core")]
+    public void OnWindows_ANameThatReadsAsAPathOutsideTheProjectFailsTheRun(string name)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip(WindowsOnly);
+        }
+
+        var error = Assert.Throws<DockerExecutionException>(() => Delivered("yosys", "select -assert-none " + name));
+
+        Assert.Contains($": '{name}'.", error.Message, StringComparison.Ordinal);
     }
 }

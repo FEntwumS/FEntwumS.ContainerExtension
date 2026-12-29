@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows.
+- New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive.
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
 - New tests check what **Save Logs** writes and how many lines the log window asks for.
