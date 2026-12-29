@@ -1548,7 +1548,8 @@ internal static class DockerCommandBuilder
     /// below; a path elsewhere in the project, such as a source folder beside the build folder, is then visible to the
     /// tool. Without a project file, or when the project folder is a file system root or is or contains the user's
     /// home folder or a shared temporary folder, which would expose far more than a project, the working directory
-    /// alone is mounted, as before.
+    /// alone is mounted, as before. A working directory that resolves to a place outside the project it is named in
+    /// throws a <see cref="DockerExecutionException"/>.
     /// </summary>
     internal static ContainerMount ResolveMount(string? workingDirectory)
     {
@@ -1575,6 +1576,7 @@ internal static class DockerCommandBuilder
             throw new InvalidOperationException("Resolved mount path is not absolute.");
         }
         var workingDirCanonical = GetCanonicalPath(workingDirFull);
+        EnsureInsideItsProject(workingDirectory, workingDirCanonical);
 
         var rootFull = workingDirFull;
         var rootCanonical = workingDirCanonical;
@@ -1620,6 +1622,40 @@ internal static class DockerCommandBuilder
             }
         }
         return new ContainerMount(rootFull, rootCanonical, workingDirFull, workingDirCanonical, containerWorkingDir);
+    }
+
+    // The working directory follows the rule of a path argument: with every symbolic link resolved it lies inside the
+    // project it is named in. ResolveMount looks for the project from the resolved folder, so the folders of the path as
+    // the caller names it are looked at here, all of them, since the place a link leads to can hold a project file too.
+    private static void EnsureInsideItsProject(string workingDirectory, string workingDirCanonical)
+    {
+        for (var folder = new DirectoryInfo(Path.GetFullPath(workingDirectory)); folder != null; folder = folder.Parent)
+        {
+            if (!HoldsProjectFile(folder))
+            {
+                continue;
+            }
+            var project = GetCanonicalPath(folder.FullName);
+            if (!IsAtOrBelow(workingDirCanonical, project) && !IsTooWideToMount(project))
+            {
+                throw new DockerExecutionException(
+                    $"The working directory '{workingDirectory}' resolves to '{workingDirCanonical}', which lies outside " +
+                    $"'{folder.FullName}', the project folder it is named in. Keep the folder inside the project.");
+            }
+        }
+    }
+
+    private static bool HoldsProjectFile(DirectoryInfo folder)
+    {
+        try
+        {
+            return folder.EnumerateFiles("*.fpgaproj").Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // A folder that is not there or cannot be read shows no project.
+            return false;
+        }
     }
 
     /// <summary>

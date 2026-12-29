@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The `.env` file of the working directory follows the rule of a path argument: it is read when it lies inside the mounted folder, symbolic links resolved. Otherwise the run fails with an error that names the file.
+- The working directory of a run follows the same rule: with symbolic links resolved, it lies inside the project folder it is named in. Otherwise the run fails with an error that names both.
 - The bind check refuses a folder that contains a critical host path as well, such as `/`, `/usr` or `/var`, or on a Mac the home folder when `/var/run/docker.sock` leads into it. Such a folder was never mounted as a project; now a run fails too when its working directory is one.
 - The quick action **Update All Images** is called **Update Tool Images** and pulls the images that the tools of OneWare Studio run in, each for the platform it has, after it has listed them and you have confirmed. Previously, it pulled every tagged image of the machine again, those of other programs included, for the platform of the setting **Image Platform**, and asked nobody.
 - The release package contains the license texts of the libraries it ships, Docker.DotNet and Newtonsoft.Json, in the folder `licenses`. The build takes them from the packages of the libraries and fails when one has none.
