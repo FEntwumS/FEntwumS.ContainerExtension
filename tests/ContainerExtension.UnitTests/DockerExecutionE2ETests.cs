@@ -1,5 +1,4 @@
 #pragma warning disable xUnit1051, CA2201
-using System.Text;
 using ContainerExtension.Validations;
 using ContainerExtension.Services.Docker;
 using OneWare.Essentials.Services;

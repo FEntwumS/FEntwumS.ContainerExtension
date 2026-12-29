@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using Avalonia.Media;
 using ContainerExtension.Validations;
 using ContainerExtension.Services.Docker;
