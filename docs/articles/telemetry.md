@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine, `local:` and its ID, which this engine alone knows |
+| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine in Docker's classic image store, `local:` and its ID, which this engine alone knows |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |
