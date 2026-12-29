@@ -1,5 +1,10 @@
 # OSS CAD Suite Build
 
+# OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
+# of the extension. It stands above both stages, since the final one declares it as well: a new pin then
+# installs the packages of that stage again, which the build cache would otherwise keep at their old state.
+ARG RELEASE_TAG=2026-12-29
+
 # Stage 1
 FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS downloader
 
@@ -11,9 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
     && rm -rf /var/lib/apt/lists/*
 
-# OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
-# of the extension.
-ARG RELEASE_TAG=2026-12-29
+ARG RELEASE_TAG
 ARG RELEASE_DATE=20261229
 ARG ARCH=linux-x64
 # SHA-256 of the release asset for the pinned tag/date/arch, as GitHub reports it in the asset's
@@ -51,6 +54,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LC_ALL=C.UTF-8
 ENV LANG=C.UTF-8
 ENV PYTHONDONTWRITEBYTECODE=1
+
+ARG RELEASE_TAG
 
 # Runtime dependencies. The native toolchain (gcc/g++/make/perl/libc6-dev/zlib1g-dev) is REQUIRED at
 # runtime, not build-time scaffolding: the Verilator flow emits C++ from the HDL and compiles it into a

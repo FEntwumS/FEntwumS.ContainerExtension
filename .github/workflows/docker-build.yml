@@ -75,9 +75,8 @@ jobs:
           fentwums/oss-cad-suite:latest
           fentwums/oss-cad-suite:${{ steps.pin.outputs.release_tag }}
         load: true
-        # The packages that the final stage installs move while its lines in the Dockerfile stand still, so
-        # from the cache they would stay as old as the last change of those lines. The stage with the
-        # download of the suite keeps its cache.
+        # The packages that the final stage installs move while the pin stands still, so from the cache they
+        # would stay as old as the pin. The stage with the download of the suite keeps its cache.
         no-cache-filters: toolchain
         cache-from: type=gha
         cache-to: type=gha,mode=max
