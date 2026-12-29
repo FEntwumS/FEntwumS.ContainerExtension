@@ -84,6 +84,33 @@ internal static class DockerCommandBuilder
         name.EndsWith(WritingToolSuffix, StringComparison.Ordinal) ||
         Array.Exists(WritingToolPrefixes, prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
+    /// <summary>
+    /// Where the container finds an executable that is a program of the project itself, such as the model that Verilator
+    /// built, or null for a tool of the image, which starts by its name there whatever folder of the host it lies in. A
+    /// file named like the tool or like any tool known here counts as a tool of the image, since a toolchain can lie
+    /// inside the project and its programs are built for the host.
+    /// </summary>
+    private static string? ProjectProgram(string executable, string? toolName, ContainerMount mount)
+    {
+        var name = ToolFileName(executable);
+        if (string.Equals(name, ToolFileName(toolName?.Trim() ?? ""), StringComparison.Ordinal) || ReadOnlyTools.Contains(name) || IsWritingTool(name)
+            || !Path.IsPathRooted(executable) || !File.Exists(executable))
+        {
+            return null;
+        }
+        try
+        {
+            // Resolved first, so that a link that leads out of the mounted folder is no program of the project.
+            var canonical = GetCanonicalPath(executable);
+            return IsAtOrBelow(canonical, mount.RootCanonical) ? MapPathToContainerInternal(canonical, mount) : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A path that cannot be resolved is not shown to stay inside.
+            return null;
+        }
+    }
+
     private static bool ToolRequiresWriteAccess(ToolCommand command)
     {
         // The tool's name in OneWare counts like the file name: OneWare runs the model that Verilator built, under the
@@ -341,7 +368,7 @@ internal static class DockerCommandBuilder
         // surface exists by construction, and keeps the containerized invocation faithful to the native
         // one. Per-token path mapping and the GHDL library remapping below are preserved; only the shell
         // reconstruction and its denylist quoting are removed.
-        var cmdTokens = new List<string>(1 + (command.Arguments?.Count ?? 0)) { executable };
+        var cmdTokens = new List<string>(1 + (command.Arguments?.Count ?? 0)) { ProjectProgram(rawExePath, command.ToolName, mount) ?? executable };
         if (command.Arguments != null && command.Arguments.Count > 0)
         {
             var argsList = command.Arguments.ToList();
