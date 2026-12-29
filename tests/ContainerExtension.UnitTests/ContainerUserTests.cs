@@ -9,9 +9,31 @@ namespace ContainerExtension.UnitTests;
 /// The user a container runs as. A rootful runtime gets the host uid:gid, so output files belong to the host user. A
 /// rootless runtime gets root ("0:0"), which its user namespace maps to the invoking host user; the image's own user
 /// would map to a subordinate host id that cannot write to the mounted project. Windows keeps the image's default user.
+/// The runs go to a stand-in daemon and use the shared telemetry log, so they run in the telemetry collection.
 /// </summary>
-public sealed class ContainerUserTests
+[Collection("TelemetryTests")]
+public sealed class ContainerUserTests : IDisposable
 {
+    private readonly string _telemetryDir = Path.Combine(Path.GetTempPath(), "OneWareTests_ContainerUser", Guid.NewGuid().ToString("N"));
+
+    public ContainerUserTests()
+    {
+        ContainerTelemetry.InitializeTestEnvironment(_telemetryDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            ContainerTelemetry.Shutdown();
+            if (Directory.Exists(_telemetryDir))
+            {
+                Directory.Delete(_telemetryDir, true);
+            }
+        }
+        catch { /* best effort */ }
+    }
+
     private static string? UserFor(string? uid, string? gid, bool isRootless)
     {
         var command = new ToolCommand
@@ -65,6 +87,39 @@ public sealed class ContainerUserTests
     public void RootfulRuntime_WithoutHostIds_KeepsTheImageUser()
     {
         Assert.Null(UserFor(null, null, isRootless: false));
+    }
+
+    // Only the engine knows whether it is rootless and how many processors it has, and nothing has asked it before the
+    // first run of a session.
+    [Theory]
+    [InlineData("name=rootless", true)]
+    [InlineData("name=cgroupns", false)]
+    public async Task FirstRun_IsBuiltForTheEngine(string securityOption, bool runsAsRoot)
+    {
+        var port = DockerDaemonDouble.FreePort();
+        using var daemon = DockerDaemonDouble.Start(port, "1.47");
+        daemon.SystemInfo = $"{{\"NCPU\":2,\"SecurityOptions\":[\"name=seccomp,profile=default\",\"{securityOption}\"]}}";
+        daemon.OnImageInspect = () => { };
+        var request = "";
+        daemon.OnContainerCreate = body => request = body;
+        using var provider = new E2ETestServiceProvider();
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
+        provider.SettingsService.SetSettingValue(ContainerExtensionModule.CpuLimitSetting, 8.0);
+        using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
+        var command = new ToolCommand
+        {
+            Executable = "yosys",
+            ToolName = "yosys",
+            WorkingDirectory = Path.GetTempPath(),
+            CommandArguments = [new TestCommandArgument("-V")]
+        };
+
+        await strategy.ExecuteAsync(command, TestContext.Current.CancellationToken);
+
+        var root = $"\"User\":\"{DockerCommandBuilder.RootlessContainerUser}\"";
+        Assert.Equal(runsAsRoot && !OperatingSystem.IsWindows(), request.Contains(root, StringComparison.Ordinal));
+        Assert.Contains("\"NanoCpus\":2000000000", request, StringComparison.Ordinal);
     }
 
     [Fact]

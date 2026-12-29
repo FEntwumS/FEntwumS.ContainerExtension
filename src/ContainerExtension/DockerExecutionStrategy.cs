@@ -310,7 +310,7 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
         }
     }
 
-    // The template uses the system info a connection check last cached, as a run does. Before any has been
+    // The template uses the system info that a run or the Container Dashboard last read. Before any has been
     // read the runtime counts as rootful, so the template keeps the host uid:gid.
     public string GenerateDockerRunCommand()
         => Services.Docker.DockerRunCommandFormatter.Generate(
@@ -1342,6 +1342,10 @@ public sealed partial class DockerExecutionStrategy : IToolExecutionStrategy, ID
                     : ".";
                 _console.SdkLog(command, $"[Docker SDK] Mounting the project root '{mount.RootFull}' read-only at /workspace; the tool starts in {mount.ContainerWorkingDir}{access}", RankInfo);
             }
+
+            // Only the engine knows whether it is rootless, which decides the user of the run, and how many processors it
+            // has. The run is built from the last answer; until there is one, the engine counts as rootful.
+            await ConnectionProvider.GetSystemInfoAsync(ct).ConfigureAwait(false);
 
             if (!OperatingSystem.IsWindows())
             {

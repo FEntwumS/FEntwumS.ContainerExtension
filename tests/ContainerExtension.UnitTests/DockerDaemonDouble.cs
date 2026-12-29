@@ -11,7 +11,8 @@ namespace ContainerExtension.UnitTests;
 /// <c>GET /_ping</c> with <c>OK</c> and any other request with 404, closes each connection after its answer and
 /// records the path of every request. With <see cref="OnImageInspect"/> set, it also answers the inspection of an
 /// image, as if the image were present, after running that action. <see cref="OnContainerCreate"/> lets a test hold
-/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once.
+/// the creation of a container back, and with <see cref="RunsContainers"/> set, containers run and exit at once. With
+/// <see cref="SystemInfo"/> set, it answers <c>GET /info</c>.
 /// </summary>
 internal sealed class DockerDaemonDouble : IDisposable
 {
@@ -53,6 +54,9 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// as if its image declared one.
     /// </summary>
     public bool RunsContainers { get; set; }
+
+    /// <summary>The JSON body of the answer to <c>GET /info</c>; when null, that request gets 404 like any other.</summary>
+    public string? SystemInfo { get; set; }
 
     /// <summary>The ids of the containers that exist at the double, each with whether it was created with AutoRemove.</summary>
     public ConcurrentDictionary<string, bool> Containers { get; } = new(StringComparer.Ordinal);
@@ -135,6 +139,8 @@ internal sealed class DockerDaemonDouble : IDisposable
                     ? ("200 OK", "{\"Id\":\"sha256:0\"}")
                     : path.EndsWith("/version", StringComparison.Ordinal)
                     ? (_versionStatus, _apiVersion is null ? "{}" : $"{{\"ApiVersion\":\"{_apiVersion}\",\"Version\":\"27.0.0\"}}")
+                    : path.EndsWith("/info", StringComparison.Ordinal) && SystemInfo is { } info
+                    ? ("200 OK", info)
                     : path.EndsWith("/_ping", StringComparison.Ordinal)
                         ? ("200 OK", "OK")
                         : ("404 Not Found", "{\"message\":\"not served by the double\"}");
