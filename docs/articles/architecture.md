@@ -69,7 +69,8 @@ graph TD
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |
 | `Services/Docker/ContainerReaper` | Tracks the containers of the session, removes them on exit, Ctrl-C or disposal, and sweeps leftovers of the extension at startup |
-| `Services/Docker/DockerToolConsole` | Level-gated tool-console output with optional timestamps, and line draining for the output streams |
+| `Services/Docker/DockerToolConsole` | Level-gated tool-console output with optional timestamps |
+| `Services/Docker/OutputLines` | Splits the output of a tool into lines as it arrives, for a run and for the log window |
 | `Services/Docker/HandlerVerdict` | Records whether an output or error handler rejected a line, which fails the run |
 | `Services/Docker/HostRunFeedback` | OneWare's own channels for a run: the output window, the error log and the status bar entry |
 | `Services/Docker/NativeFallbackExecutor` | Finds the tool on the host `PATH` and runs it there when the daemon is unreachable and native fallback is allowed |

@@ -1377,18 +1377,6 @@ public sealed class DockerExecutionE2ETests : IDisposable
     }
 
     [FactIfNoCI]
-    public void F5_Telemetry_OOMDetection_Boundary()
-    {
-        var buffer = new StringBuilder();
-        buffer.Append(new string('a', 9 * 1024 * 1024)); // > 8MB
-
-        ContainerTelemetry.ClearEntries();
-        DockerToolConsole.DrainLines(buffer, "a", _ => true); // textSpan must not be empty to trigger OOM shield
-
-        Assert.Equal(0, buffer.Length); // should be cleared
-    }
-
-    [FactIfNoCI]
     public void F5_Telemetry_LogTimestamps_Boundary()
     {
         ContainerTelemetry.ClearEntries();

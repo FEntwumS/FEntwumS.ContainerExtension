@@ -339,8 +339,8 @@ internal sealed class ContainerRunner
             readTask = Task.Run(async () =>
             {
                 var buffer = new byte[8192];
-                var stdoutBuf = new StringBuilder();
-                var stderrBuf = new StringBuilder();
+                var stdoutLines = new OutputLines();
+                var stderrLines = new OutputLines();
                 var stdoutDecoder = Encoding.UTF8.GetDecoder();
                 var stderrDecoder = Encoding.UTF8.GetDecoder();
                 var charBuf = System.Buffers.ArrayPool<char>.Shared.Rent(Encoding.UTF8.GetMaxCharCount(buffer.Length));
@@ -362,7 +362,7 @@ internal sealed class ContainerRunner
                             {
                                 AppendCapped(outputBuilder, textSpan);
                             }
-                            DrainLines(stderrBuf, textSpan, errorHandler);
+                            Deliver(stderrLines.Add(textSpan), errorHandler);
                         }
                         else
                         {
@@ -372,7 +372,7 @@ internal sealed class ContainerRunner
                             {
                                 AppendCapped(outputBuilder, textSpan);
                             }
-                            DrainLines(stdoutBuf, textSpan, outputHandler);
+                            Deliver(stdoutLines.Add(textSpan), outputHandler);
                         }
                     }
                 }
@@ -388,14 +388,14 @@ internal sealed class ContainerRunner
                         {
                             var tailSpan = charBuf.AsSpan(0, tailOut);
                             lock (outputBuilder) { AppendCapped(outputBuilder, tailSpan); }
-                            DrainLines(stdoutBuf, tailSpan, outputHandler);
+                            Deliver(stdoutLines.Add(tailSpan), outputHandler);
                         }
                         var tailErr = stderrDecoder.GetChars(buffer, 0, 0, charBuf, 0, flush: true);
                         if (tailErr > 0)
                         {
                             var tailSpan = charBuf.AsSpan(0, tailErr);
                             lock (outputBuilder) { AppendCapped(outputBuilder, tailSpan); }
-                            DrainLines(stderrBuf, tailSpan, errorHandler);
+                            Deliver(stderrLines.Add(tailSpan), errorHandler);
                         }
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -404,16 +404,8 @@ internal sealed class ContainerRunner
                     }
 
                     System.Buffers.ArrayPool<char>.Shared.Return(charBuf);
-                    if (stdoutBuf.Length > 0)
-                    {
-                        var finalStdout = stdoutBuf.ToString();
-                        SafeInvoke(() => outputHandler?.Invoke(finalStdout));
-                    }
-                    if (stderrBuf.Length > 0)
-                    {
-                        var finalStderr = stderrBuf.ToString();
-                        SafeInvoke(() => errorHandler?.Invoke(finalStderr));
-                    }
+                    Deliver(stdoutLines.End(), outputHandler);
+                    Deliver(stderrLines.End(), errorHandler);
                 }
             }, CancellationToken.None);
 

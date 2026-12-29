@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Save Logs** in the log window of a container writes every line the window has, whatever its filter shows, and its tooltip names the limit of 2,500 lines. Previously, it wrote the lines that passed the filter alone while the tooltip promised the full log. The window also asks the engine for the last 2,500 lines instead of 500.
 - An empty Execution History names the log level that keeps it empty, and where to change it. Previously, it asked to run a tool even after a successful run, which the default level `Errors Only` does not record, nor does `Off`.
 - An entry of the Execution History that release 1.2.10 or earlier wrote has no **Pin** anymore. Up to 1.2.9, the log held the ID of the image on this machine as its digest, so the copied reference named an image that no registry knows. The log now has the key `image_digest` instead of `digest`.
+- A progress display that goes back to the start of its line, such as that of a programmer, shows each step at once, as in a native run, and so does the log window. Previously, a carriage return without a line feed ended no line, so all steps came together when the tool ended the line. A line of more than 8 MiB is passed on in parts instead of being dropped.
 
 ### Documentation
 
@@ -33,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New tests check what **Save Logs** writes and how many lines the log window asks for.
 - New tests check the sentence of an empty Execution History at every log level.
 - New tests check that an entry of release 1.2.9 has no reference to pin and that a recorded digest is read back.
+- New tests check that the output of a tool is split into lines as .NET splits it for a tool on the host.
 
 ## [1.2.10] - 2026-12-29
 
