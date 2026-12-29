@@ -98,18 +98,9 @@ public partial class DockerDiagnosticsView
 
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    var logTextBox = new TextBox
-                    {
-                        Text = "",
-                        FontFamily = MonoFont,
-                        FontSize = 11,
-                        Foreground = FontColor,
-                        TextWrapping = TextWrapping.Wrap,
-                        IsReadOnly = true,
-                        Margin = new Thickness(12),
-                        AcceptsReturn = true
-                    };
-                    Avalonia.Input.DragDrop.SetAllowDrop(logTextBox, false);
+                    var logText = new LogText();
+                    var logEditor = new LogEditor();
+                    Avalonia.Input.DragDrop.SetAllowDrop(logEditor.View, false);
 
                     var saveBtn = new Button
                     {
@@ -150,71 +141,17 @@ public partial class DockerDiagnosticsView
                         Height = 450,
                         Content = detailsGrid
                     };
-                    var weakTextBox = new WeakReference<TextBox>(logTextBox);
-                    var weakWindow = new WeakReference<Window>(logWindow);
-
-                    var logLock = new System.Threading.Lock();
-                    var logLines = new List<string>();
-                    var filterText = "";
 
                     void UpdateLogUI()
                     {
-                        string text;
-                        lock (logLock)
+                        try
                         {
-                            if (string.IsNullOrEmpty(filterText))
+                            if (logText.TakeChange() is { } change)
                             {
-                                text = logLines.Count == 0 ? "(no output)" : string.Join(Environment.NewLine, logLines);
-                            }
-                            else
-                            {
-                                var filtered = new List<string>(logLines.Count);
-                                for (int i = 0; i < logLines.Count; i++)
-                                {
-                                    var line = logLines[i];
-                                    if (line.Contains(filterText, StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        filtered.Add(line);
-                                    }
-                                }
-                                text = filtered.Count == 0 ? "(no matching lines)" : string.Join(Environment.NewLine, filtered);
+                                logEditor.Apply(change);
                             }
                         }
-
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        {
-                            try
-                            {
-                                if (!weakWindow.TryGetTarget(out var w) || !w.IsVisible || !weakTextBox.TryGetTarget(out var tb) || tb.Parent == null)
-                                {
-                                    return;
-                                }
-                                var selectionStart = tb.SelectionStart;
-                                var selectionEnd = tb.SelectionEnd;
-                                var caretIndex = tb.CaretIndex;
-                                var wasAtEnd = caretIndex >= (tb.Text?.Length ?? 0) - 2;
-
-                                tb.Text = text;
-
-                                if (!wasAtEnd || selectionStart != selectionEnd)
-                                {
-                                    var newLength = text.Length;
-                                    var start = Math.Max(0, Math.Min(selectionStart, newLength));
-                                    var end = Math.Max(0, Math.Min(selectionEnd, newLength));
-                                    var caret = Math.Max(0, Math.Min(caretIndex, newLength));
-
-                                    tb.SelectionStart = Math.Min(start, end);
-                                    tb.SelectionEnd = Math.Max(start, end);
-                                    tb.CaretIndex = caret;
-                                }
-                                else
-                                {
-                                    tb.CaretIndex = text.Length;
-                                }
-                            }
-                            catch (ObjectDisposedException) { }
-                            catch (Exception ex) { ContainerTelemetry.TrackError("DockerDiagnosticsView", "UpdateLogUI", ex); }
-                        });
+                        catch (Exception ex) { ContainerTelemetry.TrackError("DockerDiagnosticsView", "UpdateLogUI", ex); }
                     }
 
                     UpdateLogUI();
@@ -223,27 +160,13 @@ public partial class DockerDiagnosticsView
                     {
                         if (e.Property == TextBox.TextProperty)
                         {
-                            filterText = filterTextBox.Text ?? "";
+                            logText.SetFilter(filterTextBox.Text ?? "");
                             UpdateLogUI();
                         }
                     };
 
-                    scrollToEndBtn.Command = new RelayCommand(() =>
-                    {
-                        logTextBox.CaretIndex = logTextBox.Text?.Length ?? 0;
-                        scrollToEndBtn.IsVisible = false;
-                    });
-
-                    logTextBox.PropertyChanged += (sender, e) =>
-                    {
-                        if (e.Property == TextBox.CaretIndexProperty)
-                        {
-                            var idx = logTextBox.CaretIndex;
-                            var totalLen = logTextBox.Text?.Length ?? 0;
-                            var isAtEnd = idx >= totalLen - 5;
-                            scrollToEndBtn.IsVisible = !isAtEnd && totalLen > 0;
-                        }
-                    };
+                    scrollToEndBtn.Command = new RelayCommand(logEditor.ScrollToEnd);
+                    logEditor.Scrolled += (_, _) => scrollToEndBtn.IsVisible = !logEditor.Follows;
 
                     bool isSaving = false;
                     saveBtn.Command = new AsyncRelayCommand(async () =>
@@ -285,7 +208,7 @@ public partial class DockerDiagnosticsView
                                         throw new UnauthorizedAccessException("Saving logs to system directories is restricted for security.");
                                     }
 
-                                    var liveLogText = logTextBox.Text ?? "";
+                                    var liveLogText = logEditor.View.Text;
                                     await Task.Run(async () =>
                                     {
                                         await using var stream = await file.OpenWriteAsync().ConfigureAwait(false);
@@ -324,7 +247,7 @@ public partial class DockerDiagnosticsView
                     {
                         try
                         {
-                            var selected = logTextBox.SelectedText;
+                            var selected = logEditor.View.SelectedText;
                             if (!string.IsNullOrEmpty(selected))
                             {
                                 var topLevel = TopLevel.GetTopLevel(logWindow);
@@ -349,7 +272,7 @@ public partial class DockerDiagnosticsView
                             var topLevel = TopLevel.GetTopLevel(logWindow);
                             if (topLevel?.Clipboard != null)
                             {
-                                await topLevel.Clipboard.SetTextAsync(logTextBox.Text);
+                                await topLevel.Clipboard.SetTextAsync(logEditor.View.Text);
                             }
                         }
                         catch (Exception ex)
@@ -358,7 +281,7 @@ public partial class DockerDiagnosticsView
                         }
                     });
 
-                    logTextBox.ContextMenu = new ContextMenu
+                    logEditor.View.ContextMenu = new ContextMenu
                     {
                         ItemsSource = new List<MenuItem> { copyMenuItem, copyAllMenuItem }
                     };
@@ -384,9 +307,9 @@ public partial class DockerDiagnosticsView
                     topPanel.Children.Add(filterTextBox);
 
                     Grid.SetRow(topPanel, 0);
-                    Grid.SetRow(logTextBox, 1);
+                    Grid.SetRow(logEditor.View, 1);
                     detailsGrid.Children.Add(topPanel);
-                    detailsGrid.Children.Add(logTextBox);
+                    detailsGrid.Children.Add(logEditor.View);
 
                     var cts = new System.Threading.CancellationTokenSource();
                     try
@@ -396,8 +319,8 @@ public partial class DockerDiagnosticsView
                             Task? updateTask = null;
                             try
                             {
-                                var needsUpdate = false;
-
+                                // Waits until an update has run before it asks for the next one: a busy interface then gets
+                                // fewer updates, not a growing number of them.
                                 updateTask = Task.Run(async () =>
                                 {
                                     try
@@ -405,19 +328,7 @@ public partial class DockerDiagnosticsView
                                         while (!cts.IsCancellationRequested)
                                         {
                                             await Task.Delay(100, cts.Token).ConfigureAwait(false);
-                                            bool shouldUpdate = false;
-                                            lock (logLock)
-                                            {
-                                                if (needsUpdate)
-                                                {
-                                                    shouldUpdate = true;
-                                                    needsUpdate = false;
-                                                }
-                                            }
-                                            if (shouldUpdate)
-                                            {
-                                                UpdateLogUI();
-                                            }
+                                            await Dispatcher.UIThread.InvokeAsync(UpdateLogUI, DispatcherPriority.Background, cts.Token);
                                         }
                                     }
                                     catch (OperationCanceledException)
@@ -432,15 +343,7 @@ public partial class DockerDiagnosticsView
                                 // ones, so it alone fills the window.
                                 await foreach (var logLine in _strategy.StreamContainerLogsAsync(logContainerId, cts.Token).ConfigureAwait(false))
                                 {
-                                    lock (logLock)
-                                    {
-                                        logLines.Add(AlignLogTimestamp(logLine));
-                                        if (logLines.Count > 2500)
-                                        {
-                                            logLines.RemoveRange(0, logLines.Count - 2000);
-                                        }
-                                        needsUpdate = true;
-                                    }
+                                    logText.Add(AlignLogTimestamp(logLine));
                                 }
                             }
                             catch (OperationCanceledException)
@@ -448,10 +351,7 @@ public partial class DockerDiagnosticsView
                             }
                             catch (Exception ex)
                             {
-                                lock (logLock)
-                                {
-                                    logLines.Add($"[Log Stream Failed: {ex.Message}]");
-                                }
+                                logText.Add($"[Log Stream Failed: {ex.Message}]");
                             }
                             finally
                             {
@@ -481,7 +381,7 @@ public partial class DockerDiagnosticsView
                                 {
                                 }
                                 // The refresh above has ended, perhaps before it showed the last lines.
-                                UpdateLogUI();
+                                Dispatcher.UIThread.Post(UpdateLogUI);
                             }
                         }, CancellationToken.None);
 
