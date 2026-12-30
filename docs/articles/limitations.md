@@ -105,6 +105,17 @@ Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-29, these are:
   with `--device` and its other options in a form of its own.
 - `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
 
+## On Windows, a check that names an escaped name can pass falsely
+
+On Windows, every `\` in an argument becomes a `/`, and a relative path through a symbolic link becomes
+the path it leads to. Both also happen to a name of yosys: `select -assert-none top/\u_core` arrives with
+`top//u_core`, and `select -assert-none cpu/u1` with `/workspace/ip/cpu/u1` when the working directory
+holds a link `cpu` to `ip/cpu`. Such a name matches nothing, so the check passes. This holds for every
+release; up to 1.2.10, Linux and macOS did the same.
+
+Workaround: put the check into a file and run it with `yosys -s <file>`, or confirm it by hand. In its
+line `Running command`, yosys shows the script as it arrived.
+
 ## Folders that a run creates for its outputs
 
 Most tools write only into folders that exist, so a run creates the missing folder of every path its
@@ -172,15 +183,9 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
 - **A formal security proof of the host daemon.** The implementation hardens the *client* boundary:
   named-pipe server-process trust verification on Windows, socket-owner checks on Unix,
   critical-path bind blocking, workspace path containment that fails a run on a path argument it
-  recognizes as a path outside the mounted folder (a path on its own or after `=` counts only when it
-  holds a `/`, on Windows also a `\`, is rooted or follows `--workdir=`, so a bare `..`
-  reaches the tool unchecked, and a value that holds `://`, such as a URL, can reach the tool
-  unchecked; so can an absolute path outside the folder that may as well be one of the image, such as
-  that of `-I/abs/include`, `+incdir+/abs/include` or a list with colons, or one in a comment or in
-  quotes after other words; a relative path attached to an option, such as `-obuild/x.json`, is checked
-  with the option letters read as its first folder, so a `..` right after them can lead the tool up to
-  two levels further up than the check sees;
-  [Workspace Access](configuration.md#workspace-access) gives the full rule), unprivileged containers
+  recognizes as a path outside the mounted folder (a path it is not sure of, such as that of
+  `-I/abs/include`, reaches the tool unchecked, and so do a bare `..` and a URL;
+  [Paths in Arguments](configuration.md#paths-in-arguments) gives the full rule), unprivileged containers
   only (`--cap-drop=ALL`, `--security-opt no-new-privileges`, a PID-count cap), SSRF gating on
   registry hosts, and telemetry credential scrubbing. It does not, and cannot, prove the host
   container daemon trustworthy. A compromised or misconfigured daemon is outside the trust model. The
