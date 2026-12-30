@@ -523,7 +523,7 @@ public sealed class ProjectRootMountTests : IDisposable
 
         const string root = "/workspace/project";
         var mount = new DockerCommandBuilder.ContainerMount(root, root, root, root, "/workspace");
-        string Map(string path) => DockerCommandBuilder.MapPathToContainer(path, mount, outside => throw new InvalidOperationException(outside));
+        string Map(string path) => DockerCommandBuilder.MapPaths(path, mount, outside => throw new InvalidOperationException(outside));
 
         Assert.Equal("/workspace", Map(root));
         Assert.Equal("/workspace/Processor/ALU.v", Map(root + "/Processor/ALU.v"));

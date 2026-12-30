@@ -25,7 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The output that is still on its way when a tool has ended is read to its end. Previously, a run dropped what came later than 5 s after the end of the tool and still counted as successful. When the engine does not end the output, a warning now says that the last lines can be missing.
 - A rootless engine that answers its first question late is treated as rootless from the next run after its answer on. Previously, no run asked again for a minute, and until then a tool could not write into the project. A run still does not wait for an engine that does not answer this question.
 - A working directory that is a relative symbolic link behind another link is mounted where the system finds it. Previously, the link was read from the spelling of its path, so a run could mount a folder above the project, or fail with an error that the folder lies outside it.
-- A path in quotes, as in `-DFILE="<path>"` or on Linux and macOS `-DFILE=\"<path>\"`, is mapped into the container, and fails the run when it lies outside the project, as it does without quotes. Previously, the tool mostly got the path of the host, which names nothing in the container, and a path outside the project went unnoticed.
+- Every path in the arguments of a tool is mapped into the container, and fails the run when it lies outside the project. Previously, the tool got some of them as paths of the host, which name nothing in the container, and one that led outside the project went unnoticed. This happened to:
+  - every path after the first in an argument that begins with an absolute path or whose first `=` stands before one, such as the script `read_verilog -DFILE=<path> <path>`, or `SRCS=<path> <path>` for make,
+  - every path of a script after an apostrophe, such as that of the constant `8'hff`, of a folder named `bob's` or of a comment,
+  - a path in quotes in an argument without a space, as in `-DFILE="<path>"`, a path in escaped quotes, as in `-DFILE=\"<path>\"` on Linux and macOS, and every path after the first in a list of quoted ones,
+  - a path after a second `=`, as in `--vopt=cst=<path>`, after the `@` of a response file, and in a script also after `-o`.
+- A comment in a script and a message in quotes may name any path. Previously, a run failed when a comment named one outside the project.
+- The missing folder of an output is also created when the path stands directly after `-o` or holds a space. Previously, the tool did not find the folder, and the run made folders with wrong names, which it removed again afterwards.
 
 ### Documentation
 
@@ -34,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tests
 
 - New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive.
-- New tests check that a path in quotes, plain or escaped, is mapped or refused as the same path without quotes.
+- A new table holds the forms in which a path stands in an argument, such as options, lists, scripts, quotes and comments. Tests check for each that every path is mapped, that every path outside the project fails the run and that nothing else changes.
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
 - New tests check what **Save Logs** writes and how many lines the log window asks for.

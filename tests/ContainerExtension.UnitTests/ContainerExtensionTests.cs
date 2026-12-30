@@ -1433,58 +1433,6 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
     [Fact]
-    public void ShouldMapArgument_ExcludesUrls()
-    {
-        Assert.False(DockerCommandBuilder.ShouldMapArgument("http://localhost:8080/path"));
-        Assert.False(DockerCommandBuilder.ShouldMapArgument("https://github.com/FEntwumS"));
-        Assert.True(DockerCommandBuilder.ShouldMapArgument("/workspace/file.txt"));
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_YosysScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json /workspace/build/synth.json", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_YosysScriptWithQuotesTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"\"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\"";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("\"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json /workspace/build/synth.json\"", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_MultilineScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"synth_gatemate -top Verilog_Blink\nwrite_json\t{HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\r\n#comment";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("synth_gatemate -top Verilog_Blink\nwrite_json\t/workspace/build/synth.json\r\n#comment", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_NestedQuotesScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"'\"synth_gatemate -top Verilog_Blink; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\"'";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("'\"synth_gatemate -top Verilog_Blink; write_json /workspace/build/synth.json\"'", result);
-    }
-
-    [Fact]
     public void BuildContainerParameters_GhdlMakeWithVhdlFile_MapsToUnitName()
     {
         var command = new ToolCommand
