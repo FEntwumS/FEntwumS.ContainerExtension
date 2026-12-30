@@ -65,7 +65,9 @@ graph TD
 | `Services/Docker/DockerConnectionProvider` | Daemon connection health, runtime detection and system-info caching |
 | `Services/Docker/DockerContainerManager` | Container list, logs, metrics, stop, start, restart and remove for the dashboard |
 | `Services/Docker/DockerImageManager` | Image list, update of the tools' images, disk usage and removal for the dashboard |
-| `Services/Docker/DockerCommandBuilder` | Host-to-container path mapping, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
+| `Services/Docker/DockerCommandBuilder` | The mounted folder, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
+| `Services/Docker/UnixArguments` | Finds the paths in the arguments of a tool on Linux and macOS and maps them into the container |
+| `Services/Docker/WindowsArguments` | The same on Windows, with the code of release 1.2.10 |
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |
 | `Services/Docker/ContainerReaper` | Tracks the containers of the session, removes them on exit, Ctrl-C or disposal, and sweeps leftovers of the extension at startup |
