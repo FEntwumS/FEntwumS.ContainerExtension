@@ -5,10 +5,11 @@ using Xunit;
 namespace ContainerExtension.UnitTests;
 
 /// <summary>
-/// What arrives in the container of the arguments of a tool, by the rule that stands at the reader of paths in
-/// <see cref="DockerCommandBuilder"/>: a word is changed only when it is sure to be a path of the project. A changed word
+/// What arrives in the container of the arguments of a tool on Linux and macOS, by the rule that stands in
+/// <see cref="UnixArguments"/>: a word is changed only when it is sure to be a path of the project. A changed word
 /// can make a check pass that has to fail, so the table holds commands as people write them, and each has to arrive as it
-/// is but for the paths of the project. The tool starts in the folder build of the project.
+/// is but for the paths of the project. The tool starts in the folder build of the project. What Windows does stands in
+/// <see cref="WindowsArgumentTests"/>.
 /// </summary>
 [Collection("TelemetryTests")]
 public sealed class ArgumentPathTests : IDisposable
@@ -20,12 +21,17 @@ public sealed class ArgumentPathTests : IDisposable
 
     public ArgumentPathTests()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has rules of its own.");
+        }
         ContainerTelemetry.InitializeTestEnvironment(Path.Combine(_parent, "telemetry"));
         _projects = [Path.Combine(_parent, "project"), Path.Combine(_parent, "my project")];
         _outside = Path.Combine(_parent, "outside");
         foreach (var project in _projects)
         {
             Directory.CreateDirectory(Path.Combine(project, "build"));
+            Directory.CreateDirectory(project + " copy");
             File.WriteAllText(Path.Combine(project, "p.fpgaproj"), "{}");
         }
     }
@@ -355,14 +361,6 @@ public sealed class ArgumentPathTests : IDisposable
     private static bool IsRefused(IEnumerable<string> arguments) =>
         arguments.Any(argument => argument.Contains("{O}", StringComparison.Ordinal) || argument.Contains("{!}", StringComparison.Ordinal));
 
-    private static void SkipWhatWindowsReadsAnotherWay(IEnumerable<string> arguments)
-    {
-        if (OperatingSystem.IsWindows() && arguments.Any(argument => argument.Contains('\\') || argument.Contains(":{", StringComparison.Ordinal) || argument.Contains("{X}", StringComparison.Ordinal)))
-        {
-            Assert.Skip("On Windows a backslash separates folders, a list has no colon and a path begins with a drive.");
-        }
-    }
-
     private string OnTheHost(string argument, string project)
     {
         foreach (var (mark, folder) in new[] { ("{P}", project), ("{p}", project), ("{X}", project), ("{O}", _outside), ("{o}", _outside), ("{!}", "") })
@@ -375,7 +373,7 @@ public sealed class ArgumentPathTests : IDisposable
     private string InTheContainer(string argument, string project)
     {
         argument = OnTheHost(argument.Replace("{P}", "/workspace", StringComparison.Ordinal).Replace("{p}", "/workspace", StringComparison.Ordinal), project);
-        return argument.Replace(Path.DirectorySeparatorChar, '/').Replace("\r", "", StringComparison.Ordinal);
+        return argument.Replace("\r", "", StringComparison.Ordinal);
     }
 
     private static string[] Delivered(string project, string tool, params string[] arguments)
@@ -394,7 +392,6 @@ public sealed class ArgumentPathTests : IDisposable
     [MemberData(nameof(Commands))]
     public void ACommand_ArrivesAsItIs_ButForThePathsOfTheProject(string tool, string[] arguments)
     {
-        SkipWhatWindowsReadsAnotherWay(arguments);
         foreach (var project in _projects)
         {
             string[] given = [.. arguments.Select(argument => OnTheHost(argument, project))];
@@ -422,7 +419,6 @@ public sealed class ArgumentPathTests : IDisposable
     [MemberData(nameof(CommandsWithAPath))]
     public void APathOutsideTheProject_FailsTheRun_OrStaysWhereItIsInDoubt(string tool, string[] arguments)
     {
-        SkipWhatWindowsReadsAnotherWay(arguments);
         foreach (var project in _projects)
         {
             for (var at = 0; at < arguments.Length; at++)
@@ -447,35 +443,35 @@ public sealed class ArgumentPathTests : IDisposable
         }
     }
 
-    // The ten lines of the rule, by their number; without a second text, the run fails. In build, the link cpu leads to
+    // The ten lines of the rule, one after the other; without a second text, the run fails. In build, the link cpu leads to
     // ip/cpu, abs to the same folder by its absolute path, hop to abs and out to a folder outside, where the link into leads
     // back into the project.
     [Theory]
-    [InlineData(1, "{P}/a.v", "/workspace/a.v")]
-    [InlineData(1, "{O}/into/a.v", "/workspace/build/ip/cpu/a.v")]
-    [InlineData(1, "read_verilog {P}/build/cpu/a.v {P}/build/hop/a.v", "read_verilog /workspace/build/ip/cpu/a.v /workspace/build/ip/cpu/a.v")]
-    [InlineData(2, "select -assert-none cpu/t:$dlatch", "select -assert-none cpu/t:$dlatch")]
-    [InlineData(2, "select -assert-none \"cpu/t:$dlatch\" ../build/cpu/u1 abs/u1", "select -assert-none \"cpu/t:$dlatch\" ../build/cpu/u1 abs/u1")]
-    [InlineData(2, "read_verilog cpu/a.v; write_json cpu/new.json", "read_verilog cpu/a.v; write_json cpu/new.json")]
-    [InlineData(3, "read_verilog {O}/a.v")]
-    [InlineData(3, "read_verilog ../../a.v")]
-    [InlineData(3, "read_verilog out/a.v")]
-    [InlineData(3, "write_json ../build/out/new.json")]
-    [InlineData(3, "read_verilog {P}/build/out/a.v")]
-    [InlineData(3, "read_verilog abs/a.v")]
-    [InlineData(3, "read_verilog hop/a.v")]
-    [InlineData(4, "GHDLFLAGS=-P{P}/lib --std=08 -P\"{P}/lib\" -o{P}/x @{P}/list", "GHDLFLAGS=-P/workspace/lib --std=08 -P\"/workspace/lib\" -o/workspace/x @/workspace/list")]
-    [InlineData(4, "GHDLFLAGS=-P{O}/lib --std=08")]
-    [InlineData(5, "-I{P}/inc +incdir+{P}/a+{P}/b tcl {{P}/c} >{P}/d", "-I/workspace/inc +incdir+/workspace/a+/workspace/b tcl {/workspace/c} >/workspace/d")]
-    [InlineData(6, "read_verilog a.v # {P}/b.v", "read_verilog a.v # /workspace/b.v")]
-    [InlineData(6, "log \"see {P}/b.v\"", "log \"see /workspace/b.v\"")]
-    [InlineData(7, "-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v", "-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v")]
-    [InlineData(8, "read_verilog -DROM={P}/rom.hex,{P}/my.v;stat", "read_verilog -DROM=/workspace/rom.hex,/workspace/my.v;stat")]
-    [InlineData(9, "SRCS={P}/my files/a.v rtl/../b.v {P}/c.v", "SRCS=/workspace/my files/a.v rtl/../b.v /workspace/c.v")]
-    [InlineData(10, "chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top", "chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top")]
-    public void ALineOfTheRule_Holds(int line, string argument, string? delivered = null)
+    [InlineData("{P}/a.v", "/workspace/a.v")]
+    [InlineData("{O}/into/a.v", "/workspace/build/ip/cpu/a.v")]
+    [InlineData("read_verilog {P}/build/cpu/a.v {P}/build/hop/a.v", "read_verilog /workspace/build/ip/cpu/a.v /workspace/build/ip/cpu/a.v")]
+    [InlineData("select -assert-none cpu/t:$dlatch", "select -assert-none cpu/t:$dlatch")]
+    [InlineData("select -assert-none \"cpu/t:$dlatch\" ../build/cpu/u1 abs/u1", "select -assert-none \"cpu/t:$dlatch\" ../build/cpu/u1 abs/u1")]
+    [InlineData("read_verilog cpu/a.v; write_json cpu/new.json", "read_verilog cpu/a.v; write_json cpu/new.json")]
+    [InlineData("read_verilog {O}/a.v")]
+    [InlineData("read_verilog ../../a.v")]
+    [InlineData("read_verilog out/a.v")]
+    [InlineData("write_json ../build/out/new.json")]
+    [InlineData("read_verilog {P}/build/out/a.v")]
+    [InlineData("read_verilog abs/a.v")]
+    [InlineData("read_verilog hop/a.v")]
+    [InlineData("select -assert-none abs/t:$mul abs/w:u1.q abs/\\u1.q abs/*", "select -assert-none abs/t:$mul abs/w:u1.q abs/\\u1.q abs/*")]
+    [InlineData("GHDLFLAGS=-P{P}/lib --std=08 -P\"{P}/lib\" -o{P}/x @{P}/list", "GHDLFLAGS=-P/workspace/lib --std=08 -P\"/workspace/lib\" -o/workspace/x @/workspace/list")]
+    [InlineData("GHDLFLAGS=-P{O}/lib --std=08")]
+    [InlineData("-I{P}/inc +incdir+{P}/a+{P}/b tcl {{P}/c} >{P}/d", "-I/workspace/inc +incdir+/workspace/a+/workspace/b tcl {/workspace/c} >/workspace/d")]
+    [InlineData("read_verilog a.v # {P}/b.v", "read_verilog a.v # /workspace/b.v")]
+    [InlineData("log \"see {P}/b.v\"", "log \"see /workspace/b.v\"")]
+    [InlineData("-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v", "-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v")]
+    [InlineData("read_verilog -DROM={P}/rom.hex,{P}/my.v;stat", "read_verilog -DROM=/workspace/rom.hex,/workspace/my.v;stat")]
+    [InlineData("SRCS={P}/my files/a.v rtl/../b.v {P}/c.v", "SRCS=/workspace/my files/a.v rtl/../b.v /workspace/c.v")]
+    [InlineData("chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top", "chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top")]
+    public void ALineOfTheRule_Holds(string argument, string? delivered = null)
     {
-        Assert.InRange(line, 1, 10);
         foreach (var project in _projects)
         {
             var build = Path.Combine(project, "build");

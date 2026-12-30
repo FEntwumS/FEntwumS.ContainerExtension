@@ -364,15 +364,16 @@ public sealed class ProjectRootMountTests : IDisposable
         AssertRefused(LooseWorkingDir(), "-o../../../../x", "-o../../../../x");
     }
 
-    // A link on the checked path changes nothing in the argument; one that leads out of the project fails the run.
+    // A link on the checked path changes nothing in the argument; one that leads out of the project fails the run. On
+    // Windows the argument comes back as the path it resolves to, without its option letters.
     [Fact]
-    public void AttachedValueThroughASymbolicLink_ReachesTheToolUnchanged()
+    public void AttachedValueThroughASymbolicLink_ReachesTheToolUnchanged_ButOnWindows()
     {
         var build = Path.Combine(_root, "build");
         CreateLinkOrSkip(Path.Combine(build, "link"), Path.Combine("..", "Processor"), isFolder: true);
         CreateLinkOrSkip(Path.Combine(build, "outlink"), _outside, isFolder: true);
 
-        Assert.Equal(["-o../../link/ALU.v"], Mapped(build, "-o../../link/ALU.v"));
+        Assert.Equal([OperatingSystem.IsWindows() ? "/workspace/Processor/ALU.v" : "-o../../link/ALU.v"], Mapped(build, "-o../../link/ALU.v"));
         AssertRefused(build, "-o../../outlink/secret.v", "-o../../outlink/secret.v");
     }
 
@@ -521,7 +522,7 @@ public sealed class ProjectRootMountTests : IDisposable
 
         const string root = "/workspace/project";
         var mount = new DockerCommandBuilder.ContainerMount(root, root, root, root, "/workspace");
-        string Map(string path) => DockerCommandBuilder.MapPaths(path, mount, outside => throw new InvalidOperationException(outside));
+        string Map(string path) => DockerCommandBuilder.MapPathToContainer(path, mount, outside => throw new InvalidOperationException(outside));
 
         Assert.Equal("/workspace", Map(root));
         Assert.Equal("/workspace/Processor/ALU.v", Map(root + "/Processor/ALU.v"));

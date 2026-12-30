@@ -48,11 +48,22 @@ public sealed class GhdlSourceFileTests : IDisposable
     [InlineData("-e rtl/top.vhd", "-e --work=board top")]
     [InlineData("-m --std=08 rtl/top.vhd", "-m --work=board --std=08 top")]
     [InlineData("-r top.vhd", "-r --work=board top")]
-    [InlineData("-r top -gSRC=rtl/leaf.vhd", "-r --work=board top -gSRC=rtl/leaf.vhd")]
     [InlineData("--synth --std=08 top", "--synth --work=board --std=08 top")]
     public void Units_StillGetTheirNameAndLibrary(string arguments, string expected)
     {
         Assert.Equal($"ghdl {expected}", ContainerCommand(arguments));
+    }
+
+    [Theory]
+    [InlineData("ghdl", "-r top -gSRC=rtl/leaf.vhd", "-r --work=board top -gSRC=rtl/leaf.vhd")]
+    public void AGenericOrAnotherTool_KeepsItsArguments(string executable, string arguments, string expected)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows reads the arguments as release 1.2.10 did.");
+        }
+
+        Assert.Equal($"{Path.GetFileName(executable)} {expected}", ContainerCommand(arguments, executable));
     }
 
     [Theory]
@@ -81,13 +92,13 @@ public sealed class GhdlSourceFileTests : IDisposable
         Assert.Equal("done", output.Trim());
     }
 
-    private string ContainerCommand(string arguments)
-        => string.Join(' ', DockerCommandBuilder.BuildContainerParameters("img:latest", CommandOf(arguments), null, null, null, (_, _) => { }).Cmd);
+    private string ContainerCommand(string arguments, string executable = "ghdl")
+        => string.Join(' ', DockerCommandBuilder.BuildContainerParameters("img:latest", CommandOf(arguments, executable), null, null, null, (_, _) => { }).Cmd);
 
-    private ToolCommand CommandOf(string arguments) => new()
+    private ToolCommand CommandOf(string arguments, string executable = "ghdl") => new()
     {
-        Executable = "ghdl",
-        ToolName = "ghdl",
+        Executable = executable,
+        ToolName = Path.GetFileName(executable),
         WorkingDirectory = _project,
         CommandArguments = arguments.Split(' ').Select(a => (ICommandArgument)new E2ETestCommandArgument(a)).ToList()
     };

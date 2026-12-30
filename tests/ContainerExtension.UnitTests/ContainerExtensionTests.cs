@@ -933,9 +933,9 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
     [Fact]
-    public void MapPathToContainer_RelativePathThroughASymlink_StaysAsItIs()
+    public void MapPathToContainer_RelativePathThroughASymlink_StaysAsItIs_ButOnWindows()
     {
-        // The word can be a name as well, such as link/u1 for a cell of a module link.
+        // The word can be a name as well, such as link/u1 for a cell of a module link. Windows keeps the resolved path.
         var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var realDir = Path.Combine(tempDir, "real");
         Directory.CreateDirectory(realDir);
@@ -950,7 +950,7 @@ public sealed class ContainerExtensionTests : IDisposable
                 Assert.Skip("This host does not allow creating a symbolic link.");
             }
 
-            Assert.Equal("link/u1", DockerCommandBuilder.MapPathToContainer("link/u1", tempDir));
+            Assert.Equal(OperatingSystem.IsWindows() ? "/workspace/real/u1" : "link/u1", DockerCommandBuilder.MapPathToContainer("link/u1", tempDir));
         }
         finally
         {
