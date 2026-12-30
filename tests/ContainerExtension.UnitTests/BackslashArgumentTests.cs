@@ -120,8 +120,8 @@ public sealed class BackslashArgumentTests : IDisposable
     [InlineData(@"rtl\top.v", "rtl/top.v")]
     [InlineData(@"--input=rtl\top.v", "--input=rtl/top.v")]
     [InlineData(@"read_verilog rtl\top.v; synth", "read_verilog rtl/top.v; synth")]
-    [InlineData(@"select -assert-none top/\u_core", "select -assert-none top//u_core")]
-    public void OnWindows_ABackslashSeparatesFolders(string argument, string expected)
+    [InlineData(@"select -assert-none top/\u_core t:$mul top/t:$mul w:top/clk", @"select -assert-none top/\u_core t:$mul top/t:$mul w:top/clk")]
+    public void OnWindows_ABackslashSeparatesFolders_ButBeginsANameBehindASlash(string argument, string expected)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -131,10 +131,10 @@ public sealed class BackslashArgumentTests : IDisposable
         Assert.Equal(expected, Delivered("yosys", argument));
     }
 
-    // Windows reads the letter and the colon of the pattern as a drive and the escaped name as a path from the root of one.
+    // Windows reads the letter, the colon and the backslash of the pattern as a drive and the escaped name as a path from the
+    // root of one.
     [Theory]
     [InlineData(@"t:\$mul")]
-    [InlineData("t:$mul")]
     [InlineData(@"\u_core")]
     public void OnWindows_ANameThatReadsAsAPathOutsideTheProjectFailsTheRun(string name)
     {

@@ -2090,19 +2090,22 @@ internal static class DockerCommandBuilder
 
     // The container is Linux, where "/" alone separates folders. A backslash becomes one only where the host reads it as
     // a separator too, on Windows. On Linux and macOS it belongs to the argument, such as the escaped name \top of Yosys,
-    // and a drive letter is no exception: in the Yosys pattern t:\$mul the t is no drive.
+    // and a drive letter is no exception: in the Yosys pattern t:\$mul the t is no drive. On Windows, one right behind a
+    // slash begins such a name too, as in top/\u_core; a slash in its place would make the name match nothing.
     private static bool BackslashSeparates => Path.DirectorySeparatorChar == '\\';
 
-    private static string WithForwardSlashes(string value) => value.Replace(Path.DirectorySeparatorChar, '/');
+    private static string WithForwardSlashes(string value) =>
+        BackslashSeparates ? string.Join("/\\", value.Split("/\\").Select(part => part.Replace('\\', '/'))) : value;
 
     private static bool HoldsSeparator(ReadOnlySpan<char> value) =>
         value.ContainsAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // A path from the root of the file system or, as a shell writes it, from the home folder. A slash alone names none.
+    // A path from the root of the file system or, as a shell writes it, from the home folder. A slash alone names none,
+    // nor does the t: of the Yosys pattern t:$mul.
     private static bool IsRooted(ReadOnlySpan<char> value) =>
         value is ['/', ..]
             ? value.TrimStart('/') is [var first, ..] && (char.IsLetterOrDigit(first) || first is '.' or '_' or '\\')
-            : Path.IsPathRooted(value) || (value is ['~', .. var rest] && BeginsWithSeparator(rest));
+            : BeginsWithSeparator(value) || Path.IsPathFullyQualified(value) || (value is ['~', .. var rest] && BeginsWithSeparator(rest));
 
     private static bool BeginsWithSeparator(ReadOnlySpan<char> value) => value.Length > 0 && HoldsSeparator(value[..1]);
 

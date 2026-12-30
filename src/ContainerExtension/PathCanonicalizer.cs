@@ -63,7 +63,8 @@ internal static class PathCanonicalizer
                     continue;
                 }
 
-                string next = Path.Combine(current, component);
+                // Path.Combine would take the letter of the name t:$mul in top/t:$mul for a drive on Windows.
+                string next = Path.Join(current, component);
 
                 bool isSymlink = false;
                 string? target = null;

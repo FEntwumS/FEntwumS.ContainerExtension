@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A slash without a name behind it, as in `-DSEP=/` or `1 / 2`, is no path. Previously, it failed the run as a path outside the project. `/dev/stdout` and `/dev/stderr` pass as `/dev/null` does.
 - In a script, the path of the project itself may hold a space without quotes. Previously, it was cut at the space, and the run failed.
 - With `ghdl -r` and the like, a generic such as `-gSRC=rtl/a.vhd` keeps its value. Previously, it arrived as `a`, like a file name that stands for its unit.
+- On Windows, the Yosys names `top/\u_core`, `t:$mul` and `top/t:$mul` arrive as they are. Previously, the first arrived as `top//u_core`, which matches nothing, so a check such as `select -assert-none` passed where it had to fail, and the other two failed the run as paths on another drive.
 - The missing folder of an output is also created when the path stands directly after `-o` or holds a space. Previously, the tool did not find the folder, and the run made folders with wrong names, which it removed again afterwards.
 
 ### Documentation
@@ -45,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive.
+- New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive and `top/\u_core` arrives as it is.
 - A new table holds 300 commands as people write them for Yosys, GHDL, Icarus Verilog, Verilator, nextpnr, SymbiYosys and make. Tests check that each arrives as it is but for the paths of the project, also in a project with a space in its name, and that a path outside in the place of each fails the run or, where it is in doubt, stays. Another table holds the ten lines of the rule by which a word is read.
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
