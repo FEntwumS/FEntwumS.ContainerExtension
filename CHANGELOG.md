@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a path in quotes in an argument without a space, as in `-DFILE="<path>"`, a path in escaped quotes, as in `-DFILE=\"<path>\"` on Linux and macOS, and every path after the first in a list of quoted ones,
   - a path after a second `=`, as in `--vopt=cst=<path>`, after the `@` of a response file, and in a script also after `-o`.
 - A comment in a script and a message in quotes may name any path. Previously, a run failed when a comment named one outside the project.
+- With `ghdl -r` and the like, a generic such as `-gSRC=rtl/a.vhd` keeps its value. Previously, it arrived as `a`, like a file name that stands for its unit.
 - The missing folder of an output is also created when the path stands directly after `-o` or holds a space. Previously, the tool did not find the folder, and the run made folders with wrong names, which it removed again afterwards.
 
 ### Documentation

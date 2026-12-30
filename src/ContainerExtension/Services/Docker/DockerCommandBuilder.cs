@@ -433,7 +433,7 @@ internal static class DockerCommandBuilder
                 {
                     mapped = LibraryName(a, mount);
                 }
-                else if (isGhdlMakeOrElabOrRun && (a.EndsWith(".vhd", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".vhdl", StringComparison.OrdinalIgnoreCase)))
+                else if (isGhdlMakeOrElabOrRun && !a.StartsWith('-') && (a.EndsWith(".vhd", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".vhdl", StringComparison.OrdinalIgnoreCase)))
                 {
                     var normalized = WithForwardSlashes(a);
                     var baseName = Path.GetFileNameWithoutExtension(normalized);

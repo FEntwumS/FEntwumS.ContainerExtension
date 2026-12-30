@@ -48,6 +48,7 @@ public sealed class GhdlSourceFileTests : IDisposable
     [InlineData("-e rtl/top.vhd", "-e --work=board top")]
     [InlineData("-m --std=08 rtl/top.vhd", "-m --work=board --std=08 top")]
     [InlineData("-r top.vhd", "-r --work=board top")]
+    [InlineData("-r top -gSRC=rtl/leaf.vhd", "-r --work=board top -gSRC=rtl/leaf.vhd")]
     [InlineData("--synth --std=08 top", "--synth --work=board --std=08 top")]
     public void Units_StillGetTheirNameAndLibrary(string arguments, string expected)
     {
