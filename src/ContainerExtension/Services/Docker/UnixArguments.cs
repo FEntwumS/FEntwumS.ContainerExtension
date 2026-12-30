@@ -326,7 +326,9 @@ internal static class UnixArguments
             if (!path.StartsWith('/'))
             {
                 var full = Path.Join(mount.WorkingDirCanonical, path);
-                return IsAtOrBelow(GetCanonicalPath(full), mount.RootCanonical) && !(Path.Exists(full) && HasAbsoluteLink(full)) ? path : null;
+                var place = GetCanonicalPath(full);
+                var isPlain = PathsEqual(place, Path.GetFullPath(full));
+                return IsAtOrBelow(place, mount.RootCanonical) && (isPlain || !NamesAFile(path, full) || CanBeFollowed(full, mount)) ? path : null;
             }
             var end = path.EndsWith('/') ? "/" : "";
             if (IsContainerSpacePath(path, mount))
@@ -350,19 +352,27 @@ internal static class UnixArguments
         path is "/dev/null" or "/dev/zero" or "/dev/urandom" or "/dev/stdout" or "/dev/stderr"
         || (Array.Exists(ImageFolders, folder => path.StartsWith(folder, StringComparison.Ordinal)) && !path.Contains("..", StringComparison.Ordinal));
 
-    // Whether a path leads through a link whose target is a path of the host, which does not exist in the container.
-    private static bool HasAbsoluteLink(string path)
+    // Whether a relative word names a file: one that is there, or a name with an extension, such as out/top.json or rtl/*.v.
+    // Any other can be a name of the design, such as cpu/u1, cpu/t:$mul or cpu/\u1.q.
+    private static bool NamesAFile(string path, string full) =>
+        IsThere(full) || (HasExtension(path) && !path.AsSpan().ContainsAny(":$\\["));
+
+    // Whether the container can follow every link on the way to a place. One with an absolute target names a folder of the
+    // host, and one that leads out of the mounted folder and back into it by the name of that folder leads nowhere there.
+    private static bool CanBeFollowed(string path, ContainerMount mount)
     {
-        for (var entry = path; !string.IsNullOrEmpty(entry);)
+        if (string.Equals(path, mount.RootCanonical, StringComparison.Ordinal))
         {
-            var folder = Path.GetDirectoryName(entry);
-            var target = new DirectoryInfo(entry).LinkTarget;
-            if (target != null && Path.IsPathRooted(target))
-            {
-                return true;
-            }
-            entry = target == null ? folder : Path.Combine(folder!, target);
+            return true;
         }
-        return false;
+        if (Path.GetDirectoryName(path) is not { } folder || !CanBeFollowed(folder, mount))
+        {
+            return false;
+        }
+        var canonicalFolder = GetCanonicalPath(folder);
+        var place = Path.Join(canonicalFolder, Path.GetFileName(path));
+        var target = new FileInfo(place).LinkTarget;
+        return IsAtOrBelow(Path.GetFullPath(place), mount.RootCanonical)
+            && (target == null || (!Path.IsPathRooted(target) && CanBeFollowed(Path.Join(canonicalFolder, target), mount)));
     }
 }

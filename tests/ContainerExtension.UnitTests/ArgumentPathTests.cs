@@ -453,8 +453,8 @@ public sealed class ArgumentPathTests : IDisposable
     }
 
     // The ten lines of the rule, one after the other; without a second text, the run fails. In build, the link cpu leads to
-    // ip/cpu, abs to the same folder by its absolute path, hop to abs and out to a folder outside, where the link into leads
-    // back into the project.
+    // ip/cpu, abs to the same folder by its absolute path, hop to abs, esc to that folder by way of the folder above the
+    // project, and out to a folder outside, where the link into leads back into the project.
     [Theory]
     [InlineData("{P}/a.v", "/workspace/a.v")]
     [InlineData("{O}/into/a.v", "/workspace/build/ip/cpu/a.v")]
@@ -469,6 +469,9 @@ public sealed class ArgumentPathTests : IDisposable
     [InlineData("read_verilog {P}/build/out/a.v")]
     [InlineData("read_verilog abs/a.v")]
     [InlineData("read_verilog hop/a.v")]
+    [InlineData("read_verilog abs/*.v")]
+    [InlineData("write_json abs/new.json")]
+    [InlineData("read_verilog esc/a.v")]
     [InlineData("SRCS={P}/a.v abs/a.v")]
     [InlineData("SRCS={P}/a.v b.v out/a.v")]
     [InlineData("SRCS=\"abs/a.v b.v\"")]
@@ -499,6 +502,7 @@ public sealed class ArgumentPathTests : IDisposable
                 Directory.CreateSymbolicLink(Path.Combine(build, "cpu"), Path.Combine("ip", "cpu"));
                 Directory.CreateSymbolicLink(Path.Combine(build, "abs"), module);
                 Directory.CreateSymbolicLink(Path.Combine(build, "hop"), "abs");
+                Directory.CreateSymbolicLink(Path.Combine(build, "esc"), Path.Combine("..", "..", Path.GetFileName(project), "build", "ip", "cpu"));
                 Directory.CreateSymbolicLink(Path.Combine(build, "out"), _outside);
                 if (project == _projects[0])
                 {
