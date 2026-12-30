@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.11] - 2026-12-31
+
+Fixes faults of tool runs and of the Container Dashboard. One of them could let a formal check with Yosys pass that has to fail: the extension took a name of the design for a path and rewrote it. The first three entries below say which checks have to run again, and what holds on Windows, where arguments are still read as in release 1.2.10. On Linux and macOS, a name in an argument now reaches the tool as it is written, and a path outside the project is noticed in more places than before and fails the run with an error that names it. The toolchain image is built from OSS CAD Suite 2026-12-30; an image that is already there need not be built again. OneWare Studio 1.0.45 or later is still required.
+
 ### Changed
 
 - On Linux and macOS, a backslash in an argument reaches the tool as it is, as in a native run. Previously, every backslash became a slash, so the Yosys pattern `t:\$mul` arrived as `t:/$mul`, and a check such as `select -assert-none t:\$mul` passed on a design with a multiplier. A Windows path such as `rtl\top.v` in an argument is therefore no path on Linux and macOS anymore.
