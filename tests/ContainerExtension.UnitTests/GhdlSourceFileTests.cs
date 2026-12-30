@@ -56,6 +56,7 @@ public sealed class GhdlSourceFileTests : IDisposable
 
     [Theory]
     [InlineData("ghdl", "-r top -gSRC=rtl/leaf.vhd", "-r --work=board top -gSRC=rtl/leaf.vhd")]
+    [InlineData("/opt/ghdl-tools/bin/yosys", "-m ghdl rtl/top.vhd", "-m ghdl rtl/top.vhd")]
     public void AGenericOrAnotherTool_KeepsItsArguments(string executable, string arguments, string expected)
     {
         if (OperatingSystem.IsWindows())

@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux and macOS, a path in an argument ends where its word ends, and the words that follow it stay as they are. Previously, `SRCS=<project>/a.v rtl/../b.v` arrived as `SRCS=/workspace/b.v`, without the first file, `VPATH=<project>/rtl:rtl/../lib` lost its first folder, `OUT=<project> V=1` failed the run, `http://` in a later word lost a slash, and so did a path at its end, which `-DDIR=<project>/data/` needs. A relative path that follows an absolute one is now checked like any other.
 - On Linux and macOS, a slash without a name behind it, as in `-DSEP=/` or `1 / 2`, is no path. Previously, it failed the run as a path outside the project. `/dev/stdout` and `/dev/stderr` pass as `/dev/null` does.
 - On Linux and macOS, the path of the project itself may hold a space without quotes in a script. Previously, it was cut at the space in most scripts, and the run failed.
-- On Linux and macOS, a generic such as `-gSRC=rtl/a.vhd` keeps its value with `ghdl -r` and the like. Previously, it arrived as `a`, like a file name that stands for its unit.
+- On Linux and macOS, a generic such as `-gSRC=rtl/a.vhd` keeps its value with `ghdl -r` and the like. Previously, it arrived as `a`, like a file name that stands for its unit. The same happened to an argument that ends in `.vhd` of any tool below a folder with `ghdl` in its name, such as a script for Yosys in `/opt/ghdl-tools`.
 - On Linux and macOS, the missing folder of an output is also created when the path stands directly after `-o` or holds a space. Previously, the tool did not find the folder, and the run made folders with wrong names, which it removed again afterwards.
 
 ### Documentation

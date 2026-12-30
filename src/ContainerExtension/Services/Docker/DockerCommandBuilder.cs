@@ -279,7 +279,9 @@ internal static class DockerCommandBuilder
         {
             var argsList = command.Arguments.ToList();
             bool isGhdlMakeOrElabOrRun = false;
+            // By its file name: a tool below a folder named ghdl-tools is no GHDL.
             var rawExe = command.Executable ?? command.ToolName ?? "";
+            rawExe = OperatingSystem.IsWindows() ? rawExe : ToolFileName(rawExe);
             if (rawExe.Contains("ghdl", StringComparison.OrdinalIgnoreCase) &&
                 !GhdlReadsSourceFiles(argsList) &&
                 argsList.Any(arg => arg != null && (
