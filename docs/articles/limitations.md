@@ -98,7 +98,7 @@ it lies in a folder shared with the virtual machine.
 
 OneWare Studio offers some programs of the OSS CAD Suite by names that the suite no longer or never
 had. Such a call fails in the container, as it does with a native installation of the same suite.
-Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-29, these are:
+Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-30, these are:
 
 - `nextpnr-machxo2` and `nextpnr-gowin`, two choices of the **NextPnr Tool** setting. Both device
   families are part of `nextpnr-himbaechel`, which is a choice of the same setting; it takes the device

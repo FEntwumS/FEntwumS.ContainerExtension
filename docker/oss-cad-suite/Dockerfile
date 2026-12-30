@@ -3,7 +3,7 @@
 # OSS CAD Suite is released daily upstream. This pin moves to the newest release with every release
 # of the extension. It stands above both stages, since the final one declares it as well: a new pin then
 # installs the packages of that stage again, which the build cache would otherwise keep at their old state.
-ARG RELEASE_TAG=2026-12-29
+ARG RELEASE_TAG=2026-12-30
 
 # Stage 1
 FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS downloader
@@ -17,12 +17,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ARG RELEASE_TAG
-ARG RELEASE_DATE=20261229
+ARG RELEASE_DATE=20261230
 ARG ARCH=linux-x64
 # SHA-256 of the release asset for the pinned tag/date/arch, as GitHub reports it in the asset's
 # digest (GET /repos/YosysHQ/oss-cad-suite-build/releases/tags/<tag>). The build fails closed on a
 # mismatch.
-ARG OSS_CAD_SUITE_SHA256=935fb0e620bffd4f59a9e117dc839195fd1f3e938354ede72e161779ea552c24
+ARG OSS_CAD_SUITE_SHA256=8b2c0cdc6ec46ccb56b95962420b6a489040621ba5674ec73e62c8a55bbf83a5
 
 # Download and verify integrity before extraction. bsdtar extracts, since the GNU tar of this base image
 # calls openat2, which the x86-64 emulation on Apple Silicon does not implement: there it ends with
