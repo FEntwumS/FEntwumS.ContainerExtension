@@ -3,7 +3,7 @@ using Avalonia.Media;
 namespace ContainerExtension.Views;
 
 /// <summary>
-/// Contrast as WCAG 2.2 defines it (success criterion 1.4.3). The host names its colours for its own controls, and
+/// Contrast as WCAG 2.2 defines it (success criterion 1.4.3). The host names its colors for its own controls, and
 /// several of them are too pale for a text of this size on the background of the same theme.
 /// </summary>
 internal static class ReadableColor
@@ -14,8 +14,8 @@ internal static class ReadableColor
     private const int Steps = 40;
 
     /// <summary>
-    /// The colour closest to <paramref name="color"/> that holds <see cref="Minimum"/> against each of
-    /// <paramref name="others"/>: darker beside light colours, lighter beside dark ones, unchanged where it holds already.
+    /// The color closest to <paramref name="color"/> that holds <see cref="Minimum"/> against each of
+    /// <paramref name="others"/>: darker beside light colors, lighter beside dark ones, unchanged where it holds already.
     /// It serves a text on its backgrounds as well as a background under its text.
     /// </summary>
     internal static Color Beside(Color color, params ReadOnlySpan<Color> others)
@@ -34,7 +34,7 @@ internal static class ReadableColor
         return end;
     }
 
-    /// <summary>The opaque colour that shows when <paramref name="top"/> lies on the opaque <paramref name="below"/>.</summary>
+    /// <summary>The opaque color that shows when <paramref name="top"/> lies on the opaque <paramref name="below"/>.</summary>
     internal static Color Over(Color top, Color below)
     {
         var share = top.A / 255.0;

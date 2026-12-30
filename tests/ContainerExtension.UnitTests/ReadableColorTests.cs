@@ -5,8 +5,8 @@ using Xunit;
 namespace ContainerExtension.UnitTests;
 
 /// <summary>
-/// The colours of the Container Dashboard hold the contrast of WCAG 2.2 for a text of its size, 4.5:1, whatever the
-/// theme of the host names. The first colours are those of OneWare Studio, dark and light.
+/// The colors of the Container Dashboard hold the contrast of WCAG 2.2 for a text of its size, 4.5:1, whatever the
+/// theme of the host names. The first colors are those of OneWare Studio, dark and light.
 /// </summary>
 public sealed class ReadableColorTests
 {
@@ -30,7 +30,7 @@ public sealed class ReadableColorTests
         }
     }
 
-    // A button and the banner have a colour of their own under a text that is given.
+    // A button and the banner have a color of their own under a text that is given.
     [Theory]
     [InlineData("#119EDA", "#FFFFFF")]
     [InlineData("#CA545E", "#1F2329")]

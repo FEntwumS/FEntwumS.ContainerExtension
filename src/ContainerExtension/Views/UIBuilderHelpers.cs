@@ -13,8 +13,8 @@ namespace ContainerExtension.Views;
 /// </summary>
 public static class UIBuilderHelpers
 {
-    // One brush per role for the whole life of the extension. A change of the host's theme changes the colour in the
-    // brush, and Avalonia draws every control that holds it again, so nothing keeps the colours it was built with.
+    // One brush per role for the whole life of the extension. A change of the host's theme changes the color in the
+    // brush, and Avalonia draws every control that holds it again, so nothing keeps the colors it was built with.
     private static readonly SolidColorBrush FontBrush = new();
     private static readonly SolidColorBrush MutedBrush = new();
     private static readonly SolidColorBrush AccentBrush = new();
@@ -30,7 +30,7 @@ public static class UIBuilderHelpers
     private static readonly SolidColorBrush InfoBannerBrush = new();
     private static readonly SolidColorBrush ErrorBannerBrush = new();
 
-    // The colour of a solid brush of the host's current theme. The fallback serves a host without that brush.
+    // The color of a solid brush of the host's current theme. The fallback serves a host without that brush.
     private static Color HostColor(string key, string fallback)
     {
         var app = Application.Current;
@@ -43,7 +43,7 @@ public static class UIBuilderHelpers
     }
 
     /// <summary>
-    /// Takes the colours of the host's current theme into the palette, each text colour made dark or light enough to be
+    /// Takes the colors of the host's current theme into the palette, each text color made dark or light enough to be
     /// read on every background of the dashboard, and each filled background for the text on it.
     /// </summary>
     public static void InitializeBrushes()
@@ -53,7 +53,7 @@ public static class UIBuilderHelpers
         SubCardBrush.Color = HostColor("ThemeBackgroundBrushOp", "#0D808080");
         BorderLineBrush.Color = HostColor("ThemeBorderLowBrush", "#33808080");
 
-        // The dashboard fills the window with the colour of a sub-card; a dialog leaves the window as it is.
+        // The dashboard fills the window with the color of a sub-card; a dialog leaves the window as it is.
         var dashboard = ReadableColor.Over(SubCardBrush.Color, window);
         var card = ReadableColor.Over(CardBrush.Color, dashboard);
         ReadOnlySpan<Color> backgrounds = [window, dashboard, card, ReadableColor.Over(SubCardBrush.Color, card)];

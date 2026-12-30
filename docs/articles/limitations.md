@@ -105,13 +105,22 @@ Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-30, these are:
   with `--device` and its other options in a form of its own.
 - `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
 
-## On Windows, a check that names an escaped name can pass falsely
+## On Windows, a check that names a part of the design can pass falsely
 
 On Windows, every `\` in an argument becomes a `/`, and a relative path through a symbolic link becomes
 the path it leads to. Both also happen to a name of yosys: `select -assert-none top/\u_core` arrives with
 `top//u_core`, and `select -assert-none cpu/u1` with `/workspace/ip/cpu/u1` when the working directory
 holds a link `cpu` to `ip/cpu`. Such a name matches nothing, so the check passes. This holds for every
 release; up to 1.2.10, Linux and macOS did the same.
+
+Windows also reads a pattern with one letter in front of a colon, such as `t:$mul`, `w:clk` or
+`top/t:$mul`, as a path on a drive. Releases 1.0.0 to 1.2.1 replaced such a pattern without an error,
+`t:$mul` by `/workspace/invalid_escaped_path`, so a check with one passed. Since 1.2.2, it fails the run
+with an error that names it, unless the path it reads as lies inside the project, as that of `t:$mul`
+does when the working directory of the tool is the root of drive `T:`. It then arrives changed, and the
+check can pass as before. Releases 1.0.0 to 1.1.0 also rewrote every name with a slash, such as `top/u1`,
+on every system. What is said here of older releases on Windows follows from their code and was not
+tried there.
 
 Workaround: put the check into a file and run it with `yosys -s <file>`, or confirm it by hand. In its
 line `Running command`, yosys shows the script as it arrived.
