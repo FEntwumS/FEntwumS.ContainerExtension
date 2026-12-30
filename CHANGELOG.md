@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- On Linux and macOS, a backslash in an argument reaches the tool as it is, as in a native run. Previously, every backslash became a slash, so the Yosys pattern `t:\$mul` arrived as `t:/$mul`, and a check such as `select -assert-none t:\$mul` passed on a design with a multiplier. A Windows path such as `rtl\top.v` in an argument is therefore no path on Linux and macOS anymore. On Windows nothing changes: every backslash still becomes a slash.
+- On Linux and macOS, a backslash in an argument reaches the tool as it is, as in a native run. Previously, every backslash became a slash, so the Yosys pattern `t:\$mul` arrived as `t:/$mul`, and a check such as `select -assert-none t:\$mul` passed on a design with a multiplier. A Windows path such as `rtl\top.v` in an argument is therefore no path on Linux and macOS anymore. On Windows, a backslash still separates folders and becomes a slash.
+- A relative path in an argument reaches the tool as it is written. Previously, one through a symbolic link in the project became the absolute path that the link leads to, also where the word was no path: with a link `cpu` to `ip/cpu`, the Yosys check `select -assert-none cpu/t:$dlatch` arrived with `/workspace/ip/cpu/t:$dlatch`, which matches nothing, so it passed on a module `cpu` with a latch. Releases 1.0.0 to 1.1.0 rewrote every name with a slash this way, such as `top/u1`, with or without a link. A check that ran with one of these releases on such a name says nothing and has to run again. A relative path to a file behind a link with an absolute target now fails the run with an error that names it, since the container does not have that target: give the link a relative target or pass the absolute path.
 
 ### Fixed
 
@@ -25,12 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The output that is still on its way when a tool has ended is read to its end. Previously, a run dropped what came later than 5 s after the end of the tool and still counted as successful. When the engine does not end the output, a warning now says that the last lines can be missing.
 - A rootless engine that answers its first question late is treated as rootless from the next run after its answer on. Previously, no run asked again for a minute, and until then a tool could not write into the project. A run still does not wait for an engine that does not answer this question.
 - A working directory that is a relative symbolic link behind another link is mounted where the system finds it. Previously, the link was read from the spelling of its path, so a run could mount a folder above the project, or fail with an error that the folder lies outside it.
-- Every path in the arguments of a tool is mapped into the container, and fails the run when it lies outside the project. Previously, the tool got some of them as paths of the host, which name nothing in the container, and one that led outside the project went unnoticed. This happened to:
+- A path of the project is mapped into the container wherever it stands in an argument, and one that leads out of the project fails the run. Previously, the tool got some of them as paths of the host, which name nothing in the container, and one outside went unnoticed. This happened to:
   - every path after the first in an argument that begins with an absolute path or whose first `=` stands before one, such as the script `read_verilog -DFILE=<path> <path>`, or `SRCS=<path> <path>` for make,
   - every path of a script after an apostrophe, such as that of the constant `8'hff`, of a folder named `bob's` or of a comment,
   - a path in quotes in an argument without a space, as in `-DFILE="<path>"`, a path in escaped quotes, as in `-DFILE=\"<path>\"` on Linux and macOS, and every path after the first in a list of quoted ones,
-  - a path after a second `=`, as in `--vopt=cst=<path>`, after the `@` of a response file, and in a script also after `-o`.
-- A comment in a script and a message in quotes may name any path. Previously, a run failed when a comment named one outside the project.
+  - a path after a second `=`, as in `--vopt=cst=<path>`, after an option behind one, as in `GHDLFLAGS=-P<path>`, after the `@` of a response file, and in a script also after `-o`,
+  - a path of the project directly after another option letter, as in `-I<path>`, in a plusarg such as `+incdir+<path>+<path>`, in a list with colons on Linux and macOS, after a bracket and after a redirection.
+- The limit that remains: a path outside the project still reaches the tool unnoticed where it is in doubt, that is in the places of the last point, in a comment and between quotes after other words, such as the second path of `SRCS="a.v <path>"`. There it can be one of the image, as in `-I/usr/share/verilator/include`, or belong to a message. Previously, a run failed when a comment named a path outside the project.
+- The words that follow a path in an argument stay as they are. Previously, `SRCS=<project>/a.v rtl/../b.v` arrived as `SRCS=/workspace/b.v`, without the first file, `http://` in a later word lost a slash, and so did a path at its end, which `-DDIR=<project>/data/` needs.
+- A slash without a name behind it, as in `-DSEP=/` or `1 / 2`, is no path. Previously, it failed the run as a path outside the project. `/dev/stdout` and `/dev/stderr` pass as `/dev/null` does.
+- In a script, the path of the project itself may hold a space without quotes. Previously, it was cut at the space, and the run failed.
 - With `ghdl -r` and the like, a generic such as `-gSRC=rtl/a.vhd` keeps its value. Previously, it arrived as `a`, like a file name that stands for its unit.
 - The missing folder of an output is also created when the path stands directly after `-o` or holds a space. Previously, the tool did not find the folder, and the run made folders with wrong names, which it removed again afterwards.
 
@@ -41,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tests
 
 - New tests check that an argument keeps its backslashes on Linux and macOS and that a backslash still separates folders on Windows, where a Yosys pattern such as `t:\$mul` fails the run as a path on another drive.
-- A new table holds the forms in which a path stands in an argument, such as options, lists, scripts, quotes and comments. Tests check for each that every path is mapped, that every path outside the project fails the run and that nothing else changes.
+- A new table holds 300 commands as people write them for Yosys, GHDL, Icarus Verilog, Verilator, nextpnr, SymbiYosys and make. Tests check that each arrives as it is but for the paths of the project, also in a project with a space in its name, and that a path outside in the place of each fails the run or, where it is in doubt, stays. Another table holds the ten lines of the rule by which a word is read.
 - New tests check the contrast of the colors of the Container Dashboard. The dashboard itself was checked with Avalonia's headless platform, before and after a change of the scheme.
 - New tests check that a changed tag of an image makes the Container Dashboard draw its list again.
 - New tests check what **Save Logs** writes and how many lines the log window asks for.

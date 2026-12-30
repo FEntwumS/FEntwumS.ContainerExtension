@@ -42,7 +42,9 @@ internal static class DockerCommandBuilder
     internal const int MaxArgumentAndEnvironmentBytes = 1024 * 1024;
 
     internal static readonly SearchValues<char> ShellSpecialChars = SearchValues.Create(";&|<>*?[]{}()$\\'\"#~`! \t\n\r");
-    private const string WordSeparators = " \t\r\n;,";
+    private static readonly SearchValues<char> WordSeparators = SearchValues.Create(" \t\r\n;,");
+    private const int LongestPath = 4096;
+    private static readonly string[] ImageFolders = ["/bin/", "/usr/bin/", "/lib/", "/lib64/"];
     private static readonly SearchValues<char> DangerousEnvKeyChars = SearchValues.Create("&|;`$()<>\n\r\\ \t");
     private static readonly Dictionary<string, (List<string>? vars, DateTime lastWrite, DateTime lastAccess)> EnvCache = new(StringComparer.Ordinal);
     private static readonly System.Threading.Lock EnvCacheLock = new();
@@ -103,7 +105,7 @@ internal static class DockerCommandBuilder
         {
             // Resolved first, so that a link that leads out of the mounted folder is no program of the project.
             var canonical = GetCanonicalPath(executable);
-            return IsAtOrBelow(canonical, mount.RootCanonical) ? MapPathToContainerInternal(canonical, mount) : null;
+            return IsAtOrBelow(canonical, mount.RootCanonical) ? ContainerPathOf(canonical, mount) : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -262,7 +264,7 @@ internal static class DockerCommandBuilder
                 }
                 var isDefinition = IsDefinition(arg, previousArg);
                 previousArg = arg;
-                foreach (var path in PathsIn(arg))
+                foreach (var path in PathsIn(arg, mount))
                 {
                     var named = arg[path.Start..path.End];
                     // An option with an attached path or a plusarg such as +incdir+rtl/inc names no folder, nor does a
@@ -1667,9 +1669,9 @@ internal static class DockerCommandBuilder
         var distinct = paths.Distinct(StringComparer.Ordinal).ToList();
         return new DockerExecutionException(
             $"The tool's arguments name {distinct.Count} path(s) that the container cannot reach, because they lie outside " +
-            $"'{mount.RootFull}', the folder mounted at {ContainerWorkDir}, or cannot be resolved: " +
-            $"{string.Join(", ", distinct.Select(p => $"'{p}'"))}. Keep the files inside the project folder, the folder that " +
-            "holds the .fpgaproj file, or without a project file inside the tool's working directory.");
+            $"'{mount.RootFull}', the folder mounted at {ContainerWorkDir}, lead through a link with an absolute target, or cannot be " +
+            $"resolved: {string.Join(", ", distinct.Select(p => $"'{p}'"))}. Keep the files inside the project folder, the folder that " +
+            "holds the .fpgaproj file, or without a project file inside the tool's working directory, and give a link a relative target.");
     }
 
     /// <summary>
@@ -1699,17 +1701,17 @@ internal static class DockerCommandBuilder
     /// <summary>
     /// Maps every path in <paramref name="argument"/> into the container for <paramref name="mount"/> and leaves the
     /// rest as it is. A path the container cannot reach goes to <paramref name="onOutside"/>, whose result takes its
-    /// place, or stays when it is part of a text.
+    /// place, or stays when it is in doubt.
     /// </summary>
     internal static string MapPaths(string argument, ContainerMount mount, Func<string, string> onOutside)
     {
         var mapped = new StringBuilder(argument.Length);
         var done = 0;
-        foreach (var (option, start, end, isInText) in PathsIn(argument))
+        foreach (var (option, start, end, isInDoubt) in PathsIn(argument, mount))
         {
             var path = argument[start..end];
             mapped.Append(argument, done, start - done);
-            mapped.Append(option.ToUpperInvariant() is "--WORK=" or "-WORK=" ? LibraryName(path, mount) : ContainerPathOf(path, mount) ?? (isInText ? path : onOutside(path)));
+            mapped.Append(option.ToUpperInvariant() is "--WORK=" or "-WORK=" ? LibraryName(path, mount) : ContainerPathOf(path, mount) ?? (isInDoubt ? path : onOutside(path)));
             done = end;
         }
         return mapped.Append(argument, done, argument.Length - done).ToString();
@@ -1727,26 +1729,37 @@ internal static class DockerCommandBuilder
         return string.IsNullOrWhiteSpace(library) ? "work" : library;
     }
 
-    // A path in an argument: the option before it, such as -DFILE= or -P, where it stands, and whether it is part of a
-    // text, such as a message in quotes or a comment, which may name any path.
-    private readonly record struct ArgumentPath(string Option, int Start, int End, bool IsInText);
+    // A path in an argument: the option before it, such as -DFILE= or -P, where it stands, and whether it is in doubt.
+    private readonly record struct ArgumentPath(string Option, int Start, int End, bool IsInDoubt);
 
     /// <summary>
-    /// Finds the paths in an argument, for whatever maps, checks or prepares them. An argument is a path, an option
-    /// with one, a list of those or a script. A blank, a line break, a comma or a semicolon ends a word, and a # at its
-    /// start begins a comment. Quotes keep a path with a blank together, and so does an argument that begins with an
-    /// absolute path: there, a path ends where the next one begins.
+    /// Finds the paths in an argument, for whatever maps, checks or prepares them. One rule stands above the others: a
+    /// word is changed only when it is sure to be a path of the project, since a changed word can make a check pass.
+    /// <list type="number">
+    /// <item>An absolute path in the project, or one that leads into it by a link, becomes its place in the container.</item>
+    /// <item>A relative word stays as it is: the tool starts in the same folder, and <c>cpu/u1</c> can name a module.</item>
+    /// <item>A path that leads out of the project, or a file behind a link the container cannot follow, stops the run.</item>
+    /// <item>A path begins a word or stands after <c>=</c>, <c>-P</c>, <c>-o</c> or <c>@</c>, with or without quotes.</item>
+    /// <item>In doubt is one after another letter, as in <c>-I</c>, a <c>+</c>, a colon, a bracket or a redirection.</item>
+    /// <item>In doubt is what a comment names, and in a text in quotes everything after the first word.</item>
+    /// <item>In doubt, a path of the project is mapped too, and any other stays: it may be one of the image.</item>
+    /// <item>A blank, a line break, a comma or a semicolon ends a word, but not in the project's own path.</item>
+    /// <item>In quotes, or in an argument that begins with a path, a path ends where the next one begins.</item>
+    /// <item>A slash without a name behind it, as in <c>1 / 2</c>, is no path, and neither is a URL.</item>
+    /// </list>
+    /// Beside a path, only a library or a unit of GHDL, a backslash on Windows and a carriage return arrive changed.
     /// </summary>
-    private static List<ArgumentPath> PathsIn(string argument)
+    private static List<ArgumentPath> PathsIn(string argument, ContainerMount mount)
     {
         var paths = new List<ArgumentPath>();
         var closingQuotes = ClosingQuotes(argument);
         var (from, to) = InsideQuotes(0, argument.Length);
-        var whole = argument.AsSpan(from, to - from);
-        Read("", from, to, keepsBlanks: IsRooted(whole[OptionLength(whole)..]), isInText: false);
+        Read("", from, to, keepsBlanks: IsRooted(argument.AsSpan()[PathAt(from, to, out var isInDoubt)..to]) && !isInDoubt, isInDoubt: false);
         return paths;
 
         bool IsSeparator(int at) => WordSeparators.Contains(argument[at]);
+
+        bool OpensQuote(int at, int to) => at < to && closingQuotes[at] > 0 && closingQuotes[at] < to;
 
         (int From, int To) InsideQuotes(int from, int to)
         {
@@ -1757,16 +1770,34 @@ internal static class DockerCommandBuilder
             return (from, to);
         }
 
-        void Read(string option, int from, int to, bool keepsBlanks, bool isInText)
+        // Where the value of the next word begins, behind its options.
+        int PathAt(int at, int to, out bool isInDoubt)
+        {
+            while (at < to && IsSeparator(at))
+            {
+                at++;
+            }
+            return at + OptionLength(argument.AsSpan(at, to - at), out isInDoubt);
+        }
+
+        // Whether a path keeps its blanks only up to here: before quotes, an absolute path, or one from ~, . or ..
+        bool PathFollows(int at, int to)
+        {
+            at = PathAt(at, to, out _);
+            var path = AfterQuotes(argument.AsSpan(at, to - at));
+            return OpensQuote(at, to) || (IsRooted(path) && Path.IsPathFullyQualified(path)) || (path is ['~' or '.', ..] && BeginsWithSeparator(path.TrimStart("~.")));
+        }
+
+        void Read(string option, int from, int to, bool keepsBlanks, bool isInDoubt)
         {
             // In quotes, what follows a word that is no absolute path is a text, such as a message or a command.
-            var isFollowedByText = isInText || (keepsBlanks && !IsRooted(PathPart(argument.AsSpan(from, to - from).TrimStart(WordSeparators))));
+            var isText = isInDoubt || (keepsBlanks && !IsRooted(AfterQuotes(argument.AsSpan()[PathAt(from, to, out _)..to])));
             var commentEnd = 0;
             for (var i = from; i < to;)
             {
-                if (IsSeparator(i))
+                if (IsSeparator(i) || (QuoteLength(argument.AsSpan(i)) > 0 && !OpensQuote(i, to)))
                 {
-                    i++;
+                    i += Math.Max(1, QuoteLength(argument.AsSpan(i)));
                     continue;
                 }
                 if (argument[i] == '#' && !keepsBlanks)
@@ -1774,68 +1805,91 @@ internal static class DockerCommandBuilder
                     commentEnd = argument.IndexOfAny(['\r', '\n'], i) is >= 0 and var lineEnd ? lineEnd : to;
                 }
 
-                var start = i + OptionLength(argument.AsSpan(i, to - i));
-                if (!keepsBlanks && start < to && closingQuotes[start] is > 0 and var closing && closing < to)
+                var start = PathAt(i, to, out var isPathInDoubt);
+                isPathInDoubt |= isInDoubt || i < commentEnd;
+                option = start > i ? argument[i..start] : option;
+                int end;
+                if (OpensQuote(start, to))
                 {
-                    var next = closing + QuoteLength(argument.AsSpan(start));
-                    var (first, last) = InsideQuotes(start, next);
-                    Read(argument[i..start], first, last, keepsBlanks: true, isInText || i < commentEnd);
-                    i = next;
-                    continue;
+                    end = closingQuotes[start] + QuoteLength(argument.AsSpan(start));
+                    var (first, last) = InsideQuotes(start, end);
+                    Read(option, first, last, keepsBlanks: true, isPathInDoubt);
                 }
-
-                var word = AfterQuotes(argument.AsSpan(i, to - i));
-                option = OptionLength(word) is > 0 and var length ? word[..length].ToString() : option;
-                start = to - PathPart(word).Length;
-                var end = start;
-                while (end < to && !(IsSeparator(end) && (!keepsBlanks || (!IsSeparator(end - 1) && PathFollows(argument.AsSpan(end, to - end))))))
+                else
                 {
-                    end++;
+                    var isPlusarg = argument.AsSpan()[Math.Max(i, start - 1)..Math.Min(to, start + 1)].Contains('+');
+                    start = to - AfterQuotes(argument.AsSpan(start, to - start)).Length;
+                    var least = start + MountedFolderLength(argument, start, mount);
+                    end = least;
+                    while (end < to && !(IsSeparator(end) ? !keepsBlanks || (!IsSeparator(end - 1) && PathFollows(end, to))
+                        : IsBeforePath(argument.AsSpan(end, to - end), isPlusarg) && !argument.AsSpan(start, end - start).Contains("://", StringComparison.Ordinal)))
+                    {
+                        end++;
+                    }
+                    while (end > least && argument[end - 1] is ')' or '}' or ']' or '>' or '`')
+                    {
+                        end--;
+                    }
+                    var word = argument.AsSpan(start, end - start);
+                    if (IsRooted(word) || (!word.IsWhiteSpace() && !BeginsWithSeparator(word) && !word.Contains("://", StringComparison.Ordinal)
+                        && (HoldsSeparator(word) || option.EndsWith("-P", StringComparison.Ordinal) || option.EndsWith("--workdir=", StringComparison.Ordinal))))
+                    {
+                        paths.Add(new(option, start, end, isPathInDoubt));
+                    }
                 }
-                word = argument.AsSpan(start, end - start);
-                if (IsRooted(word) || (!word.IsWhiteSpace() && !word.Contains("://", StringComparison.Ordinal) && (HoldsSeparator(word) || option is "-P" or "--workdir=")))
-                {
-                    paths.Add(new(option, start, end, isInText || i < commentEnd));
-                }
-                isInText = isFollowedByText;
+                isInDoubt = isText;
                 option = "";
-                i = end;
+                i = Math.Max(end, i + 1);
             }
         }
     }
 
-    // The length of what stands before the path in a word: everything up to an "=", a -P, an -o in front of an absolute
-    // path and the @ of a response file. In a path, an "=" belongs to a name, unless an absolute path follows it.
-    private static int OptionLength(ReadOnlySpan<char> word)
+    // The length of the options at the start of a word, one after the other: a -P, the letter of another option in front
+    // of an absolute path, the @ of a response file, or everything up to a value. The last one tells whether what follows is
+    // in doubt.
+    private static int OptionLength(ReadOnlySpan<char> word, out bool isInDoubt)
     {
-        var length = 0;
-        for (var i = 0; i < word.Length && !IsRooted(word[length..]) && QuoteLength(word[length..]) == 0 && !WordSeparators.Contains(word[i]); i++)
+        isInDoubt = false;
+        for (var length = 0; ;)
         {
-            if (word[i] == '=' && (!HoldsSeparator(word[..i]) || (IsRooted(AfterQuotes(word[(i + 1)..])) && !word[..i].Contains("://", StringComparison.Ordinal))))
+            var rest = word[length..];
+            var next = IsRooted(rest) || QuoteLength(rest) > 0 ? 0
+                : rest is ['@', .. var file] && Path.IsPathFullyQualified(AfterQuotes(file)) ? 1
+                : rest is ['-', 'P', ..] || (rest is ['-', var letter, .. var attached] && char.IsAsciiLetter(letter) && IsRooted(AfterQuotes(attached))) ? 2
+                : ValueStart(rest);
+            if (next == 0)
             {
-                length = i + 1;
+                return length;
+            }
+            isInDoubt = rest[next - 1] is not ('=' or '@' or 'P' or 'o');
+            length += next;
+        }
+    }
+
+    // Where a value begins in a word: behind an "=" or what else IsBeforePath names, or 0. In a path, both belong to a name,
+    // unless an absolute path follows.
+    private static int ValueStart(ReadOnlySpan<char> word)
+    {
+        for (var i = 0; i < word.Length && !WordSeparators.Contains(word[i]) && !HoldsSeparator(word.Slice(i, 1)); i++)
+        {
+            if (word[i] == '=' || IsBeforePath(word[i..], word[0] == '+'))
+            {
+                return i + 1;
             }
         }
-        if (length == 0 && (word is ['-', 'P', ..] || (word is ['-', 'o', .. var output] && IsRooted(AfterQuotes(output)))))
-        {
-            length = 2;
-        }
-        return word[length..] is ['@', .. var file] && Path.IsPathFullyQualified(AfterQuotes(file)) ? length + 1 : length;
+        return 0;
     }
 
-    // What follows the option and the quotes at the start of a word.
-    private static ReadOnlySpan<char> PathPart(ReadOnlySpan<char> word)
-    {
-        word = AfterQuotes(word);
-        return AfterQuotes(word[OptionLength(word)..]);
-    }
+    // Whether an absolute path follows a character inside a word: an "=", a bracket, a sign of a shell such as a redirection,
+    // the colon of a list such as rtl:lib or the + of a plusarg such as +incdir+rtl+lib.
+    private static bool IsBeforePath(ReadOnlySpan<char> text, bool isPlusarg) =>
+        (text[0] is '=' or '{' or '(' or '[' or '<' or '>' or '|' or '&' or '!' or '`' || (text[0] == ':' && !BackslashSeparates) || (text[0] == '+' && isPlusarg))
+        && !text[1..].StartsWith("//", StringComparison.Ordinal) && IsRooted(AfterQuotes(text[1..]));
 
-    // Whether a path begins after the separators at the start of the text: an absolute one, or one from ~, . or ..
-    private static bool PathFollows(ReadOnlySpan<char> text)
-    {
-        var path = PathPart(text.TrimStart(WordSeparators));
-        return Path.IsPathFullyQualified(path) || (path is ['~' or '.', ..] && BeginsWithSeparator(path.TrimStart("~.")));
-    }
+    // The length of the mounted folder's own path where it stands in the text at this place, or 0. A blank in it ends no word.
+    private static int MountedFolderLength(string text, int at, ContainerMount mount) =>
+        new[] { mount.RootFull, mount.RootCanonical }.Select(root => WithForwardSlashes(Path.TrimEndingDirectorySeparator(root)))
+            .FirstOrDefault(root => string.Compare(WithForwardSlashes(text), at, root, 0, root.Length, HostPathComparison) == 0)?.Length ?? 0;
 
     // The length of the quote at the start of the text: " or ' or, where a backslash escapes, \".
     private static int QuoteLength(ReadOnlySpan<char> text) =>
@@ -1871,31 +1925,25 @@ internal static class DockerCommandBuilder
 
     private static string GetCanonicalPath(string path) => PathCanonicalizer.GetCanonicalPath(path);
 
-    // Collapses '.' and '..' segments in an absolute container-space path and enforces that the result
-    // stays within the workspace root. A path that escapes /workspace yields null, so the caller treats it
+    // Collapses '.' and '..' segments in an absolute container-space path, keeps a slash at its end and enforces that
+    // the result stays within the workspace root. A path that escapes /workspace yields null, so the caller treats it
     // as a path the container cannot reach. Operates purely on the Linux container path; it must not touch
     // the host filesystem or host path semantics.
     private static string? CollapseContainerPath(string containerPath)
     {
-        var segments = containerPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var stack = new List<string>(segments.Length);
-        foreach (var seg in segments)
+        var names = new List<string>();
+        foreach (var name in containerPath.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (string.Equals(seg, ".", StringComparison.Ordinal))
+            if (name is not ("." or ".."))
             {
-                continue;
+                names.Add(name);
             }
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
+            else if (name is ".." && names.Count > 0)
             {
-                if (stack.Count > 0)
-                {
-                    stack.RemoveAt(stack.Count - 1);
-                }
-                continue;
+                names.RemoveAt(names.Count - 1);
             }
-            stack.Add(seg);
         }
-        var collapsed = "/" + string.Join('/', stack);
+        var collapsed = "/" + string.Join('/', names) + (containerPath.EndsWith('/') ? "/" : "");
         return collapsed.Equals(ContainerWorkDir, StringComparison.Ordinal) || collapsed.StartsWith(ContainerWorkDir + "/", StringComparison.Ordinal)
             ? collapsed
             : null;
@@ -1906,22 +1954,47 @@ internal static class DockerCommandBuilder
     // maps paths such as the project root to /workspace before the run is built, so a host folder of that name must
     // not turn them back into host paths. A host project inside a literal /workspace folder therefore works only for
     // its own paths; a host path elsewhere below /workspace is read as a path in the container.
-    private static bool IsContainerSpacePath(string normalizedPath, ContainerMount mount)
-    {
-        var rootUnix = WithForwardSlashes(mount.RootCanonical);
-        var rootNormalizedUnix = WithForwardSlashes(WithTrailingSeparator(mount.RootCanonical));
-        return (normalizedPath.StartsWith(ContainerWorkDir + "/", StringComparison.Ordinal) || normalizedPath.Equals(ContainerWorkDir, StringComparison.Ordinal))
-            && !normalizedPath.StartsWith(rootNormalizedUnix, HostPathComparison)
-            && !normalizedPath.Equals(rootUnix, HostPathComparison);
-    }
+    private static bool IsContainerSpacePath(string normalizedPath, ContainerMount mount) =>
+        (normalizedPath.StartsWith(ContainerWorkDir + "/", StringComparison.Ordinal) || normalizedPath.Equals(ContainerWorkDir, StringComparison.Ordinal))
+        && !IsAtOrBelow(normalizedPath, WithForwardSlashes(mount.RootCanonical));
 
-    // Maps one path for the mount, or returns null for one outside it, or one that cannot be resolved, such as a path in
-    // a loop of symbolic links, which is not shown to stay inside.
+    // Maps one path for the mount, or returns null for one that the container cannot reach, such as one outside the mounted
+    // folder, or that cannot be resolved, such as one in a loop of symbolic links, which is not shown to stay inside. The
+    // mounted folder is the project root or the working directory; the container starts in the working directory.
     private static string? ContainerPathOf(string path, ContainerMount mount)
     {
         try
         {
-            return MapPathToContainerInternal(path, mount);
+            var mapped = WithForwardSlashes(path);
+            if (path.StartsWith('~') || !IsRooted(path))
+            {
+                var full = Path.Join(mount.WorkingDirCanonical, path);
+                return IsAtOrBelow(GetCanonicalPath(full), mount.RootCanonical) && !(Path.Exists(full) && HasAbsoluteLink(full)) ? mapped : null;
+            }
+
+            var there = 0;
+            if (!IsContainerSpacePath(mapped, mount))
+            {
+                // The part that is there tells where the path leads. The rest names a new file, or the next words of a list,
+                // in which a .. takes nothing back from the words before it.
+                var start = Math.Max(MountedFolderLength(path, 0, mount), Path.GetPathRoot(path)!.Length);
+                there = Math.Min(path.Contains("..", StringComparison.Ordinal) ? EndOfWord(path, start) : path.Length, LongestPath);
+                while (there > start && !Path.Exists(path[..there]))
+                {
+                    there = Math.Max(start, path.AsSpan(0, there).LastIndexOfAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                }
+                var full = GetCanonicalPath(path[..there]);
+                if (!IsAtOrBelow(full, mount.RootCanonical))
+                {
+                    return IsPathOfTheImage(mapped) ? mapped : null;
+                }
+                var place = PathsEqual(full, mount.RootCanonical) ? ContainerWorkDir : $"{ContainerWorkDir}/{WithForwardSlashes(full[WithTrailingSeparator(mount.RootCanonical).Length..])}";
+                mapped = place + (there > start && Path.EndsInDirectorySeparator(path[..there]) ? "/" : "") + mapped[there..];
+                there = place.Length;
+            }
+            // Path.GetFullPath would read this path of the container as one of the host.
+            var end = EndOfWord(mapped, there);
+            return CollapseContainerPath(mapped) != null && CollapseContainerPath(mapped[..end]) is { } word ? word + mapped[end..] : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1929,62 +2002,27 @@ internal static class DockerCommandBuilder
         }
     }
 
-    // Maps one path for the mount, or returns null for a path outside it. The mounted folder is the project root or
-    // the working directory; the container starts in the working directory below /workspace.
-    private static string? MapPathToContainerInternal(string path, ContainerMount mount)
+    private static int EndOfWord(string text, int from) => text.AsSpan(from).IndexOfAny(WordSeparators) is >= 0 and var length ? from + length : text.Length;
+
+    // What every Linux has at the same place.
+    private static bool IsPathOfTheImage(string path) =>
+        path is "/dev/null" or "/dev/zero" or "/dev/urandom" or "/dev/stdout" or "/dev/stderr"
+        || (Array.Exists(ImageFolders, folder => path.StartsWith(folder, StringComparison.Ordinal)) && !path.Contains("..", StringComparison.Ordinal));
+
+    // Whether a path leads through a link whose target is a path of the host, which does not exist in the container.
+    private static bool HasAbsoluteLink(string path)
     {
-        var rootCanonical = mount.RootCanonical;
-        var rootNormalized = WithTrailingSeparator(rootCanonical);
-        var workingDirCanonical = mount.WorkingDirCanonical;
-
-        var osComparison = HostPathComparison;
-
-        var normalizedPath = WithForwardSlashes(path);
-
-        if (IsContainerSpacePath(normalizedPath, mount))
+        for (var entry = path; !string.IsNullOrEmpty(entry);)
         {
-            // Already a container-space path (/workspace/...). Collapse '.'/'..' and enforce containment so a
-            // crafted "/workspace/../etc/passwd" cannot escape the bind mount. Do NOT use Path.GetFullPath here;
-            // it would re-anchor this Linux container path against the host OS root.
-            return CollapseContainerPath(normalizedPath);
+            var folder = Path.GetDirectoryName(entry);
+            var target = new DirectoryInfo(entry).LinkTarget;
+            if (target != null && Path.IsPathRooted(target))
+            {
+                return true;
+            }
+            entry = target == null ? folder : Path.Combine(folder!, target);
         }
-
-        var isRelative = !Path.IsPathRooted(path);
-        var fullPath = GetCanonicalPath(isRelative ? Path.Combine(workingDirCanonical, path) : path);
-        var insideMount = fullPath.StartsWith(rootNormalized, osComparison) || fullPath.Equals(rootCanonical, osComparison);
-
-        // The container starts in the working directory, so a relative path that stays in the mounted folder names the
-        // same file there, and the tool's messages name it as the caller passed it. A path through a symbolic link
-        // keeps its resolved form below, since the target of an absolute link does not exist inside the container.
-        if (isRelative && insideMount
-            && fullPath.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(workingDirCanonical, normalizedPath))), osComparison))
-        {
-            return normalizedPath;
-        }
-
-        if (fullPath.StartsWith(rootNormalized, osComparison))
-        {
-            var relativePath = WithForwardSlashes(fullPath[rootNormalized.Length..]);
-            return $"{ContainerWorkDir}/{relativePath}";
-        }
-        if (fullPath.Equals(rootCanonical, osComparison))
-        {
-            return ContainerWorkDir;
-        }
-
-        // Prevent directory traversal outside workspace
-        if (Path.IsPathRooted(path) && !path.Contains("..") &&
-            (string.Equals(path, "/dev/null", StringComparison.Ordinal) ||
-             string.Equals(path, "/dev/zero", StringComparison.Ordinal) ||
-             string.Equals(path, "/dev/urandom", StringComparison.Ordinal) ||
-             path.StartsWith("/bin/", StringComparison.Ordinal) ||
-             path.StartsWith("/usr/bin/", StringComparison.Ordinal) ||
-             path.StartsWith("/lib/", StringComparison.Ordinal) ||
-             path.StartsWith("/lib64/", StringComparison.Ordinal)))
-        {
-            return normalizedPath;
-        }
-        return null;
+        return false;
     }
 
     private static List<string> TokenizeExtraFlags(string input)
@@ -2060,9 +2098,11 @@ internal static class DockerCommandBuilder
     private static bool HoldsSeparator(ReadOnlySpan<char> value) =>
         value.ContainsAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // A path from the root of the file system or, as a shell writes it, from the home folder.
+    // A path from the root of the file system or, as a shell writes it, from the home folder. A slash alone names none.
     private static bool IsRooted(ReadOnlySpan<char> value) =>
-        Path.IsPathRooted(value) || (value is ['~', .. var rest] && BeginsWithSeparator(rest));
+        value is ['/', ..]
+            ? value.TrimStart('/') is [var first, ..] && (char.IsLetterOrDigit(first) || first is '.' or '_' or '\\')
+            : Path.IsPathRooted(value) || (value is ['~', .. var rest] && BeginsWithSeparator(rest));
 
     private static bool BeginsWithSeparator(ReadOnlySpan<char> value) => value.Length > 0 && HoldsSeparator(value[..1]);
 

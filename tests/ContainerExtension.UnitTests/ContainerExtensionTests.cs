@@ -933,9 +933,9 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
     [Fact]
-    public void MapPathToContainer_RelativePathThroughASymlink_KeepsTheResolvedPath()
+    public void MapPathToContainer_RelativePathThroughASymlink_StaysAsItIs()
     {
-        // The target of an absolute link is a host path, which does not exist inside the container.
+        // The word can be a name as well, such as link/u1 for a cell of a module link.
         var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var realDir = Path.Combine(tempDir, "real");
         Directory.CreateDirectory(realDir);
@@ -950,7 +950,7 @@ public sealed class ContainerExtensionTests : IDisposable
                 Assert.Skip("This host does not allow creating a symbolic link.");
             }
 
-            Assert.Equal("/workspace/real/a.v", DockerCommandBuilder.MapPathToContainer("link/a.v", tempDir));
+            Assert.Equal("link/u1", DockerCommandBuilder.MapPathToContainer("link/u1", tempDir));
         }
         finally
         {

@@ -268,13 +268,12 @@ public sealed class ProjectRootMountTests : IDisposable
         Assert.DoesNotContain("invalid_escaped_path", ex.Message, StringComparison.Ordinal);
     }
 
-    // The documented limit of the check: a path attached directly to an option, without '=' and other than after -P or
-    // an absolute one after -o, such as -I<path> or +incdir+<path>, is not recognised as a path, so it is not mapped.
-    // Checked as a whole, the option letters read as a folder in the working directory, it stays inside and reaches the
-    // tool as written. The recognised forms still fail: after '=', after -P or -o, and in an argument that a space, a
-    // comma or a semicolon splits.
+    // The documented limit of the check: a path outside attached directly to an option, without '=' and other than after
+    // -P or -o, such as -I<path> or +incdir+<path>, is in doubt, since it can be one of the image, and reaches the tool as
+    // written. The recognised forms still fail: after '=', after -P or -o, and in an argument that a space, a comma or a
+    // semicolon splits.
     [Fact]
-    public void OptionWithAnAttachedPath_IsPassedOnUnmappedWhileTheRecognisedFormsFail()
+    public void OptionWithAnAttachedPathOutside_IsPassedOnWhileTheRecognisedFormsFail()
     {
         var secret = Path.Combine(_outside, "secret.v");
         var secretUnix = secret.Replace('\\', '/');
@@ -365,16 +364,15 @@ public sealed class ProjectRootMountTests : IDisposable
         AssertRefused(LooseWorkingDir(), "-o../../../../x", "-o../../../../x");
     }
 
-    // A link on the checked path makes the argument come back as the container path it resolves to, without its option
-    // letters, as in release 1.2.1; a link that leads out of the project fails the run.
+    // A link on the checked path changes nothing in the argument; one that leads out of the project fails the run.
     [Fact]
-    public void AttachedValueThroughASymbolicLink_ComesBackResolvedWithoutTheOption()
+    public void AttachedValueThroughASymbolicLink_ReachesTheToolUnchanged()
     {
         var build = Path.Combine(_root, "build");
-        CreateLinkOrSkip(Path.Combine(build, "link"), Path.Combine(_root, "Processor"), isFolder: true);
+        CreateLinkOrSkip(Path.Combine(build, "link"), Path.Combine("..", "Processor"), isFolder: true);
         CreateLinkOrSkip(Path.Combine(build, "outlink"), _outside, isFolder: true);
 
-        Assert.Equal(["/workspace/Processor/ALU.v"], Mapped(build, "-o../../link/ALU.v"));
+        Assert.Equal(["-o../../link/ALU.v"], Mapped(build, "-o../../link/ALU.v"));
         AssertRefused(build, "-o../../outlink/secret.v", "-o../../outlink/secret.v");
     }
 

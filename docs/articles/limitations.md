@@ -175,10 +175,11 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
   recognizes as a path outside the mounted folder (a path on its own or after `=` counts only when it
   holds a `/`, on Windows also a `\`, is rooted or follows `--workdir=`, so a bare `..`
   reaches the tool unchecked, and a value that holds `://`, such as a URL, can reach the tool
-  unchecked; a path attached directly to an option, without `=` and other than a path after `-P` or a
-  rooted or `~/` path after `-o`, such as `-I/abs/include`, is checked only when it holds such a
-  separator and only as a whole, its option letters read as its first folder, so a `..` right after them
-  can lead the tool up to two levels further up than the check sees;
+  unchecked; so can an absolute path outside the folder that may as well be one of the image, such as
+  that of `-I/abs/include`, `+incdir+/abs/include` or a list with colons, or one in a comment or in
+  quotes after other words; a relative path attached to an option, such as `-obuild/x.json`, is checked
+  with the option letters read as its first folder, so a `..` right after them can lead the tool up to
+  two levels further up than the check sees;
   [Workspace Access](configuration.md#workspace-access) gives the full rule), unprivileged containers
   only (`--cap-drop=ALL`, `--security-opt no-new-privileges`, a PID-count cap), SSRF gating on
   registry hosts, and telemetry credential scrubbing. It does not, and cannot, prove the host
