@@ -12,6 +12,7 @@ internal static class UnixArguments
 {
     private const int LongestPath = 4096;
     private static readonly SearchValues<char> WordSeparators = SearchValues.Create(" \t\r\n;,");
+    private static readonly SearchValues<char> PathEnds = SearchValues.Create(" \t\r\n;,:)}]>`\"'\\");
     private static readonly string[] ImageFolders = ["/bin/", "/usr/bin/", "/lib/", "/lib64/"];
 
     // A path in an argument: the option before it, such as -DFILE= or -P, where it stands, and whether it is in doubt.
@@ -26,8 +27,8 @@ internal static class UnixArguments
         foreach (var path in PathsIn(argument, mount))
         {
             var named = argument[path.Start..path.End];
-            // An option with an attached path or a plusarg names no folder, nor does a word that escapes a name with a backslash.
-            if (named.StartsWith('-') || named.Contains('\\') || (named.StartsWith('+') && named.IndexOf('+', 1) > 0))
+            // An option with an attached path names no folder, nor does a word that escapes a name with a backslash.
+            if (named.StartsWith('-') || named.Contains('\\'))
             {
                 continue;
             }
@@ -94,12 +95,13 @@ internal static class UnixArguments
     /// <item>An absolute path in the project, or one that leads into it by a link, becomes its place in the container.</item>
     /// <item>A relative word stays as it is: the tool starts in the same folder, and <c>cpu/u1</c> can name a module.</item>
     /// <item>A path that leads out of the project, or a file behind a link the container cannot follow, stops the run.</item>
-    /// <item>A path begins a word or stands after <c>=</c>, <c>-P</c>, <c>-o</c> or <c>@</c>, with or without quotes.</item>
+    /// <item>A path begins a word or stands after <c>=</c> or <c>-P</c>, an absolute one also after <c>-o</c> or <c>@</c>, with or without quotes.</item>
     /// <item>In doubt is one after another letter, as in <c>-I</c>, a <c>+</c>, a colon, a bracket or a redirection.</item>
-    /// <item>In doubt is what a comment names, and in a text in quotes everything after the first word.</item>
+    /// <item>In doubt is what a comment names, and in quotes everything after a first word that is no absolute path.</item>
     /// <item>In doubt, a path of the project is mapped too, and any other stays: it may be one of the image.</item>
     /// <item>A blank, a line break, a comma or a semicolon ends a word, but not in the project's own path.</item>
-    /// <item>In quotes, or in an argument that begins with a path, a path ends where the next one begins.</item>
+    /// <item>In quotes, or in an argument that begins with a path, a path can hold these: it ends with the last word up to
+    /// which it is there. A new one ends with the first word that has an extension, or before the next option or path.</item>
     /// <item>A slash without a name behind it, as in <c>1 / 2</c>, is no path, and neither is a URL.</item>
     /// </list>
     /// Beside a path, only a library or a unit of GHDL and a carriage return arrive changed.
@@ -135,12 +137,14 @@ internal static class UnixArguments
             return at + OptionLength(argument.AsSpan(at, to - at), out isInDoubt);
         }
 
-        // Whether a path keeps its blanks only up to here: before quotes, an absolute path, or one from ~, . or ..
-        bool PathFollows(int at, int to)
+        // Whether a path keeps its blanks only up to here: before an option, quotes, an absolute path or one from . or ..
+        bool WordFollows(int at, int to)
         {
+            var word = argument.AsSpan(at, to - at).TrimStart(" \t\r\n;,");
             at = PathAt(at, to, out _);
             var path = AfterQuotes(argument.AsSpan(at, to - at));
-            return OpensQuote(at, to) || (IsRooted(path) && Path.IsPathFullyQualified(path)) || (path is ['~' or '.', ..] && BeginsWithSeparator(path.TrimStart("~.")));
+            return (word is ['-', ..] && word.TrimStart('-') is [var letter, ..] && char.IsAsciiLetter(letter)) || OpensQuote(at, to) || IsRooted(path)
+                || (path is ['.', ..] && path.TrimStart('.') is ['/', ..]);
         }
 
         void Read(string option, int from, int to, bool keepsBlanks, bool isInDoubt)
@@ -155,7 +159,7 @@ internal static class UnixArguments
                     i += Math.Max(1, QuoteLength(argument.AsSpan(i)));
                     continue;
                 }
-                if (argument[i] == '#' && !keepsBlanks)
+                if (argument[i] == '#')
                 {
                     commentEnd = argument.IndexOfAny(['\r', '\n'], i) is >= 0 and var lineEnd ? lineEnd : to;
                 }
@@ -175,19 +179,18 @@ internal static class UnixArguments
                     var isPlusarg = argument.AsSpan()[Math.Max(i, start - 1)..Math.Min(to, start + 1)].Contains('+');
                     start = to - AfterQuotes(argument.AsSpan(start, to - start)).Length;
                     var least = start + MountedFolderLength(argument, start, mount);
+                    var isAbsolute = start < to && argument[start] == '/' && IsRooted(argument.AsSpan(start, to - start));
                     end = least;
-                    while (end < to && !(IsSeparator(end) ? !keepsBlanks || (!IsSeparator(end - 1) && PathFollows(end, to))
+                    while (end < to && !(IsSeparator(end) ? !keepsBlanks || !(isAbsolute || i == from) || (!IsSeparator(end - 1) && WordFollows(end, to))
                         : IsBeforePath(argument.AsSpan(end, to - end), isPlusarg) && !argument.AsSpan(start, end - start).Contains("://", StringComparison.Ordinal)))
                     {
                         end++;
                     }
-                    while (end > least && argument[end - 1] is ')' or '}' or ']' or '>' or '`')
-                    {
-                        end--;
-                    }
+                    end = isAbsolute || keepsBlanks ? EndOfPath(argument, start, least, end, isPlusarg, isAbsolute ? "" : mount.WorkingDirCanonical) : end;
+                    // What begins with a colon or a + is the rest of a list, or a file of Yosys such as +/techmap.v.
                     var word = argument.AsSpan(start, end - start);
-                    if (IsRooted(word) || (!word.IsWhiteSpace() && !BeginsWithSeparator(word) && !word.Contains("://", StringComparison.Ordinal)
-                        && (HoldsSeparator(word) || option.EndsWith("-P", StringComparison.Ordinal) || option.EndsWith("--workdir=", StringComparison.Ordinal))))
+                    if (IsRooted(word) || (word is not ([] or ['/' or ':' or '+', ..]) && !word.Contains("://", StringComparison.Ordinal)
+                        && (word.Contains('/') || option.EndsWith("-P", StringComparison.Ordinal) || option.EndsWith("--workdir=", StringComparison.Ordinal))))
                     {
                         paths.Add(new(option, start, end, isPathInDoubt));
                     }
@@ -199,6 +202,36 @@ internal static class UnixArguments
         }
     }
 
+    // Where a path ends that can hold a blank or a colon: with the last word up to which it, or the folder it names, is there.
+    // A new one ends with its first word that has an extension; an absolute one, which arrives changed, also before a word
+    // with a .. or a //.
+    private static int EndOfPath(string text, int start, int least, int to, bool isPlusarg, string folder)
+    {
+        var (found, last) = (0, 0);
+        for (var at = Math.Max(least, start + 1); at <= Math.Min(to, start + LongestPath); at++)
+        {
+            if (at < to && !PathEnds.Contains(text[at]) && !(text[at] == '+' && isPlusarg))
+            {
+                continue;
+            }
+            var path = Path.Join(folder, text.AsSpan(start, at - start));
+            var isInNextFolder = found > 0 && text.LastIndexOf('/', at - 1) is var slash && slash > found && IsThere(path[..^(at - slash)]);
+            var isOther = last > 0 && folder.Length == 0 && (text.IndexOf("..", last, at - last, StringComparison.Ordinal) >= 0 || text.IndexOf("//", last, at - last, StringComparison.Ordinal) >= 0);
+            if (IsThere(path) || isInNextFolder || (found == 0 && !isOther && HasExtension(path)))
+            {
+                found = at;
+            }
+            last = isOther ? last : at;
+        }
+        return found > 0 ? found : last > 0 ? last : to;
+    }
+
+    // As the system sees it: what stands before a .. is there too.
+    private static bool IsThere(string path) =>
+        path is ContainerWorkDir || (Path.Exists(path) && (path.LastIndexOf("/..", StringComparison.Ordinal) is var up && (up <= 0 || IsThere(path[..up]))));
+
+    private static bool HasExtension(string path) => Path.GetExtension(path) is ['.', var first, ..] && char.IsAsciiLetter(first);
+
     // The length of the options at the start of a word, one after the other: a -P, the letter of another option in front
     // of an absolute path, the @ of a response file, or everything up to a value. The last one tells whether what follows is
     // in doubt.
@@ -209,7 +242,7 @@ internal static class UnixArguments
         {
             var rest = word[length..];
             var next = IsRooted(rest) || QuoteLength(rest) > 0 ? 0
-                : rest is ['@', .. var file] && Path.IsPathFullyQualified(AfterQuotes(file)) ? 1
+                : rest is ['@', .. var file] && AfterQuotes(file) is ['/', ..] ? 1
                 : rest is ['-', 'P', ..] || (rest is ['-', var letter, .. var attached] && char.IsAsciiLetter(letter) && IsRooted(AfterQuotes(attached))) ? 2
                 : ValueStart(rest);
             if (next == 0)
@@ -225,7 +258,7 @@ internal static class UnixArguments
     // unless an absolute path follows.
     private static int ValueStart(ReadOnlySpan<char> word)
     {
-        for (var i = 0; i < word.Length && !WordSeparators.Contains(word[i]) && !HoldsSeparator(word.Slice(i, 1)); i++)
+        for (var i = 0; i < word.Length && !WordSeparators.Contains(word[i]) && word[i] != '/'; i++)
         {
             if (word[i] == '=' || IsBeforePath(word[i..], word[0] == '+'))
             {
@@ -238,17 +271,19 @@ internal static class UnixArguments
     // Whether an absolute path follows a character inside a word: an "=", a bracket, a sign of a shell such as a redirection,
     // the colon of a list such as rtl:lib or the + of a plusarg such as +incdir+rtl+lib.
     private static bool IsBeforePath(ReadOnlySpan<char> text, bool isPlusarg) =>
-        (text[0] is '=' or '{' or '(' or '[' or '<' or '>' or '|' or '&' or '!' or '`' || text[0] == ':' || (text[0] == '+' && isPlusarg))
+        (text[0] is '=' or '{' or '(' or '[' or '<' or '>' or '|' or '&' or '!' or '`' or ':' || (text[0] == '+' && isPlusarg))
         && !text[1..].StartsWith("//", StringComparison.Ordinal) && IsRooted(AfterQuotes(text[1..]));
 
     // The length of the mounted folder's own path where it stands in the text at this place, or 0. A blank in it ends no word.
     private static int MountedFolderLength(string text, int at, ContainerMount mount) =>
-        new[] { mount.RootFull, mount.RootCanonical }.Select(Path.TrimEndingDirectorySeparator)
-            .FirstOrDefault(root => string.Compare(text, at, root, 0, root.Length, HostPathComparison) == 0)?.Length ?? 0;
+        new[] { mount.RootFull, mount.RootCanonical }.FirstOrDefault(root => string.Compare(text, at, root, 0, root.Length, HostPathComparison) == 0)?.Length ?? 0;
+
+    // A path from the root of the file system or, as a shell writes it, from the home folder. A slash alone names none.
+    private static bool IsRooted(ReadOnlySpan<char> value) =>
+        value is ['~', '/', ..] || (value is ['/', ..] && value.TrimStart('/') is [var first, ..] && (char.IsLetterOrDigit(first) || first is '.' or '_'));
 
     // The length of the quote at the start of the text: " or ' or, escaped in a string of Verilog, \".
-    private static int QuoteLength(ReadOnlySpan<char> text) =>
-        text is ['"' or '\'', ..] ? 1 : text is ['\\', '"', ..] ? 2 : 0;
+    private static int QuoteLength(ReadOnlySpan<char> text) => text is ['"' or '\'', ..] ? 1 : text is ['\\', '"', ..] ? 2 : 0;
 
     private static ReadOnlySpan<char> AfterQuotes(ReadOnlySpan<char> text)
     {
@@ -280,53 +315,35 @@ internal static class UnixArguments
 
     private static string GetCanonicalPath(string path) => PathCanonicalizer.GetCanonicalPath(path);
 
-    // Maps one path for the mount, or returns null for one that the container cannot reach, such as one outside the mounted
-    // folder, or that cannot be resolved, such as one in a loop of symbolic links, which is not shown to stay inside. The
-    // mounted folder is the project root or the working directory; the container starts in the working directory.
+    /// <summary>
+    /// One path as the container sees it, or null for one that it cannot reach: outside the mounted folder, or impossible to
+    /// resolve, such as one in a loop of symbolic links, which is not shown to stay inside.
+    /// </summary>
     internal static string? ContainerPathOf(string path, ContainerMount mount)
     {
         try
         {
-            var mapped = path;
-            if (path.StartsWith('~') || !IsRooted(path))
+            if (!path.StartsWith('/'))
             {
                 var full = Path.Join(mount.WorkingDirCanonical, path);
-                return IsAtOrBelow(GetCanonicalPath(full), mount.RootCanonical) && !(Path.Exists(full) && HasAbsoluteLink(full)) ? mapped : null;
+                return IsAtOrBelow(GetCanonicalPath(full), mount.RootCanonical) && !(Path.Exists(full) && HasAbsoluteLink(full)) ? path : null;
             }
-
-            var there = 0;
-            if (!IsContainerSpacePath(mapped, mount))
+            var end = path.EndsWith('/') ? "/" : "";
+            if (IsContainerSpacePath(path, mount))
             {
-                // The part that is there tells where the path leads. The rest names a new file, or the next words of a list,
-                // in which a .. takes nothing back from the words before it.
-                var start = Math.Max(MountedFolderLength(path, 0, mount), Path.GetPathRoot(path)!.Length);
-                there = Math.Min(path.Contains("..", StringComparison.Ordinal) ? EndOfWord(path, start) : path.Length, LongestPath);
-                while (there > start && !Path.Exists(path[..there]))
-                {
-                    there = Math.Max(start, path.AsSpan(0, there).LastIndexOfAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                }
-                var full = GetCanonicalPath(path[..there]);
-                if (!IsAtOrBelow(full, mount.RootCanonical))
-                {
-                    return IsPathOfTheImage(mapped) ? mapped : null;
-                }
-                var place = PathsEqual(full, mount.RootCanonical) ? ContainerWorkDir : $"{ContainerWorkDir}/{full[WithTrailingSeparator(mount.RootCanonical).Length..]}";
-                mapped = place + (there > start && Path.EndsInDirectorySeparator(path[..there]) ? "/" : "") + mapped[there..];
-                there = place.Length;
+                // Path.GetFullPath would read this path of the container as one of the host.
+                return CollapseContainerPath(path) is { } collapsed ? collapsed + end : null;
             }
-            // Path.GetFullPath would read this path of the container as one of the host.
-            var end = EndOfWord(mapped, there);
-            return CollapseContainerPath(mapped) != null && CollapseContainerPath(mapped[..end]) is { } word
-                ? word + (mapped[..end].EndsWith('/') ? "/" : "") + mapped[end..]
-                : null;
+            var canonical = GetCanonicalPath(path);
+            return PathsEqual(canonical, mount.RootCanonical) ? ContainerWorkDir + end
+                : IsAtOrBelow(canonical, mount.RootCanonical) ? $"{ContainerWorkDir}/{canonical[WithTrailingSeparator(mount.RootCanonical).Length..]}{end}"
+                : IsPathOfTheImage(path) ? path : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return null;
         }
     }
-
-    private static int EndOfWord(string text, int from) => text.AsSpan(from).IndexOfAny(WordSeparators) is >= 0 and var length ? from + length : text.Length;
 
     // What every Linux has at the same place.
     private static bool IsPathOfTheImage(string path) =>
@@ -348,15 +365,4 @@ internal static class UnixArguments
         }
         return false;
     }
-
-    private static bool HoldsSeparator(ReadOnlySpan<char> value) =>
-        value.ContainsAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-    // A path from the root of the file system or, as a shell writes it, from the home folder. A slash alone names none.
-    private static bool IsRooted(ReadOnlySpan<char> value) =>
-        value is ['/', ..]
-            ? value.TrimStart('/') is [var first, ..] && (char.IsLetterOrDigit(first) || first is '.' or '_' or '\\')
-            : BeginsWithSeparator(value) || Path.IsPathFullyQualified(value) || (value is ['~', .. var rest] && BeginsWithSeparator(rest));
-
-    private static bool BeginsWithSeparator(ReadOnlySpan<char> value) => value.Length > 0 && HoldsSeparator(value[..1]);
 }

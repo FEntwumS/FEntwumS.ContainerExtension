@@ -353,6 +353,15 @@ public sealed class ArgumentPathTests : IDisposable
         { "sh", ["yosys -p \"read_verilog {p}/a.v; write_json {p}/out.json\""] },
         { "sh", ["-c", "cat <{p}/a.v 2>{p}/build/e.txt | tee ({p}/b.v)"] },
         { "openocd", ["program {P}/top.bit verify reset exit"] },
+        { "make", ["GHDLFLAGS=-P{P} --std=08", "all"] },
+        { "make", ["GHDLFLAGS=-P{P}/new -g2 -P{P}/lib", "all"] },
+        { "make", ["SRCS={P}/a.v LOG=/dev/null V=1", "all"] },
+        { "make", ["OUT={P} V=1", "X=/dev/null V=1", "VPATH={P}:rtl"] },
+        { "make", ["VPATH={P}/rtl:rtl/../lib", "SRCS={P}/new rtl/../b.v"] },
+        { "make", ["SRCS={P}/new {!}../../b.v", "all"] },
+        { "make", ["URL={P}/new http://host//x", "all"] },
+        { "verilator", ["+incdir+{p}/rtl+rtl/../inc+{p}/lib", "a.v"] },
+        { "yosys", ["-p", "log \"{P} build\"; log \"/~ and /\\d+/\""] },
     };
 
     public static TheoryData<string, string[]> CommandsWithAPath =>
@@ -460,15 +469,21 @@ public sealed class ArgumentPathTests : IDisposable
     [InlineData("read_verilog {P}/build/out/a.v")]
     [InlineData("read_verilog abs/a.v")]
     [InlineData("read_verilog hop/a.v")]
+    [InlineData("SRCS={P}/a.v abs/a.v")]
+    [InlineData("SRCS={P}/a.v b.v out/a.v")]
+    [InlineData("SRCS=\"abs/a.v b.v\"")]
     [InlineData("select -assert-none abs/t:$mul abs/w:u1.q abs/\\u1.q abs/*", "select -assert-none abs/t:$mul abs/w:u1.q abs/\\u1.q abs/*")]
     [InlineData("GHDLFLAGS=-P{P}/lib --std=08 -P\"{P}/lib\" -o{P}/x @{P}/list", "GHDLFLAGS=-P/workspace/lib --std=08 -P\"/workspace/lib\" -o/workspace/x @/workspace/list")]
     [InlineData("GHDLFLAGS=-P{O}/lib --std=08")]
+    [InlineData("GHDLFLAGS=-P{P}/build/abs --std=08", "GHDLFLAGS=-P/workspace/build/ip/cpu --std=08")]
+    [InlineData("GHDLFLAGS=-P{P}/build/out --std=08")]
     [InlineData("-I{P}/inc +incdir+{P}/a+{P}/b tcl {{P}/c} >{P}/d", "-I/workspace/inc +incdir+/workspace/a+/workspace/b tcl {/workspace/c} >/workspace/d")]
     [InlineData("read_verilog a.v # {P}/b.v", "read_verilog a.v # /workspace/b.v")]
     [InlineData("log \"see {P}/b.v\"", "log \"see /workspace/b.v\"")]
     [InlineData("-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v", "-I{O}/inc +incdir+{O}/a tcl {{O}/c} >{O}/d; log \"see {O}/b.v\" # {O}/b.v")]
     [InlineData("read_verilog -DROM={P}/rom.hex,{P}/my.v;stat", "read_verilog -DROM=/workspace/rom.hex,/workspace/my.v;stat")]
     [InlineData("SRCS={P}/my files/a.v rtl/../b.v {P}/c.v", "SRCS=/workspace/my files/a.v rtl/../b.v /workspace/c.v")]
+    [InlineData("VPATH={P}/build/abs:rtl/../lib", "VPATH=/workspace/build/ip/cpu:rtl/../lib")]
     [InlineData("chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top", "chparam -set A 1 / 2 -set B \"/\" -set C http://host/etc/hosts top")]
     public void ALineOfTheRule_Holds(string argument, string? delivered = null)
     {
@@ -520,6 +535,8 @@ public sealed class ArgumentPathTests : IDisposable
     [InlineData("-o{P}/build/out/top.vvp", "out")]
     [InlineData("-DA=out/a.vcd,B=wave/b.vcd", "out", "wave")]
     [InlineData("-I{P}/inc -o wave/b.vvp", "wave")]
+    [InlineData("SRCS={P}/a.v -o wave/b.vvp", "wave")]
+    [InlineData("read_verilog +/ice40/cells_map.v; techmap -map +/techmap.v")]
     [InlineData("write_json {P}/build/out/a.json;write_blif wave/a.blif\nstat", "out", "wave")]
     [InlineData("write_json \"{P}/build/my files/a.json\"; write_blif 'wave/a.blif'", "my files", "wave")]
     [InlineData("'write_json out/a.json; write_blif wave/a.blif'", "out", "wave")]
