@@ -13,94 +13,89 @@ namespace ContainerExtension.Views;
 /// </summary>
 public static class UIBuilderHelpers
 {
-    // Color Palette
-    // Resolves a host theme resource for the application's *current* theme variant.
-    // Resolving against ActualThemeVariant (rather than the default variant) is what
-    // lets a light/dark toggle re-pick the correct brush when InitializeBrushes() re-runs.
-    private static T GetResource<T>(string key, T defaultValue)
+    // One brush per role for the whole life of the extension. A change of the host's theme changes the color in the
+    // brush, and Avalonia draws every control that holds it again, so nothing keeps the colors it was built with.
+    private static readonly SolidColorBrush FontBrush = new();
+    private static readonly SolidColorBrush MutedBrush = new();
+    private static readonly SolidColorBrush AccentBrush = new();
+    private static readonly SolidColorBrush GreenBrush = new();
+    private static readonly SolidColorBrush RedBrush = new();
+    private static readonly SolidColorBrush YellowBrush = new();
+    private static readonly SolidColorBrush CardBrush = new();
+    private static readonly SolidColorBrush BorderLineBrush = new();
+    private static readonly SolidColorBrush SubCardBrush = new();
+    private static readonly SolidColorBrush AccentFillBrush = new();
+    private static readonly SolidColorBrush RedFillBrush = new();
+    private static readonly SolidColorBrush OnFillBrush = new();
+    private static readonly SolidColorBrush InfoBannerBrush = new();
+    private static readonly SolidColorBrush ErrorBannerBrush = new();
+
+    // The color of a solid brush of the host's current theme. The fallback serves a host without that brush.
+    private static Color HostColor(string key, string fallback)
     {
         var app = Application.Current;
-        if (app != null)
+        if (app != null && (app.TryGetResource(key, app.ActualThemeVariant, out var resource) || app.TryGetResource(key, out resource))
+            && resource is ISolidColorBrush { Color: var color, Opacity: var opacity })
         {
-            object? res = null;
-            if (app.TryGetResource(key, app.ActualThemeVariant, out res) && res is T variantVal)
-            {
-                return variantVal;
-            }
-            if (app.TryGetResource(key, out res) && res is T val)
-            {
-                return val;
-            }
+            return new Color((byte)Math.Round(color.A * opacity), color.R, color.G, color.B);
         }
-        return defaultValue;
+        return Color.Parse(fallback);
     }
 
-    // Hardcoded fallbacks used only when the host theme cannot be resolved (e.g. design-time).
-    // GreenColor and WarningColor have no host *text* brush, so they remain curated constants
-    // chosen to clear WCAG AA contrast on both the light and dark OneWare backgrounds.
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultFontColor = new(Color.Parse("#E0E0E0").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultMutedColor = new(Color.Parse("#B0B0B0").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultAccentColor = new(Color.Parse(ContainerExtensionModule.DockerBlueHex).ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultRedColor = new(Color.Parse("#D32F2F").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultCardBg = new(Color.Parse("#14808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultBorderColor = new(Color.Parse("#33808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultSubCardBg = new(Color.Parse("#0D808080").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush DefaultOnAccentColor = new(Colors.White.ToUInt32());
-
-    // Curated success/warning constants: legible on both #FFFFFF and the dark OneWare backdrop.
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedGreenColor = new(Color.Parse("#2E9E4F").ToUInt32());
-    private static readonly Avalonia.Media.Immutable.ImmutableSolidColorBrush CuratedWarningColor = new(Color.Parse("#C77F0A").ToUInt32());
-
-    private static IBrush? _cachedFontColor;
-    private static IBrush? _cachedMutedColor;
-    private static IBrush? _cachedAccentColor;
-    private static IBrush? _cachedGreenColor;
-    private static IBrush? _cachedRedColor;
-    private static IBrush? _cachedYellowColor;
-    private static IBrush? _cachedCardBg;
-    private static IBrush? _cachedBorderColor;
-    private static IBrush? _cachedSubCardBg;
-    private static IBrush? _cachedOnAccentColor;
-    private static IBrush? _cachedInfoBannerBg;
-    private static IBrush? _cachedErrorBannerBg;
-
     /// <summary>
-    /// Re-resolves every cached semantic brush against the host theme for the current variant.
-    /// Idempotent and cheap; called once on theme change so colors track light/dark toggles
-    /// without re-querying the daemon.
+    /// Takes the colors of the host's current theme into the palette, each text color made dark or light enough to be
+    /// read on every background of the dashboard, and each filled background for the text on it.
     /// </summary>
     public static void InitializeBrushes()
     {
-        _cachedFontColor = GetResource<IBrush>("ThemeForegroundBrush", DefaultFontColor);
-        _cachedMutedColor = GetResource<IBrush>("ThemeForegroundLowBrush", DefaultMutedColor);
-        _cachedAccentColor = GetResource<IBrush>("ThemeAccentBrush", DefaultAccentColor);
-        // OneWare has no green *text* brush (GreenAccent is a fill); keep a curated success color.
-        _cachedGreenColor = CuratedGreenColor;
-        _cachedRedColor = GetResource<IBrush>("ErrorBrush", DefaultRedColor);
-        // No host warning *text* brush with guaranteed contrast in both themes; keep a curated amber.
-        _cachedYellowColor = CuratedWarningColor;
-        _cachedCardBg = GetResource<IBrush>("ThemeControlLowBrush", DefaultCardBg);
-        _cachedBorderColor = GetResource<IBrush>("ThemeBorderLowBrush", DefaultBorderColor);
-        _cachedSubCardBg = GetResource<IBrush>("ThemeBackgroundBrushOp", DefaultSubCardBg);
-        _cachedOnAccentColor = GetResource<IBrush>("HighlightForegroundBrush", DefaultOnAccentColor);
-        _cachedInfoBannerBg = GetResource<IBrush>("NotificationCardInformationBackgroundBrush", DefaultSubCardBg);
-        _cachedErrorBannerBg = GetResource<IBrush>("NotificationCardErrorBackgroundBrush", DefaultRedColor);
+        var window = HostColor("ThemeBackgroundBrush", "#1E1E1E");
+        CardBrush.Color = HostColor("ThemeControlLowBrush", "#14808080");
+        SubCardBrush.Color = HostColor("ThemeBackgroundBrushOp", "#0D808080");
+        BorderLineBrush.Color = HostColor("ThemeBorderLowBrush", "#33808080");
+
+        // The dashboard fills the window with the color of a sub-card; a dialog leaves the window as it is.
+        var dashboard = ReadableColor.Over(SubCardBrush.Color, window);
+        var card = ReadableColor.Over(CardBrush.Color, dashboard);
+        ReadOnlySpan<Color> backgrounds = [window, dashboard, card, ReadableColor.Over(SubCardBrush.Color, card)];
+
+        var accent = HostColor("ThemeAccentBrush", ContainerExtensionModule.DockerBlueHex);
+        var red = HostColor("ErrorBrush", "#D32F2F");
+        FontBrush.Color = ReadableColor.Beside(HostColor("ThemeForegroundBrush", "#E0E0E0"), backgrounds);
+        MutedBrush.Color = ReadableColor.Beside(HostColor("ThemeForegroundLowBrush", "#B0B0B0"), backgrounds);
+        AccentBrush.Color = ReadableColor.Beside(accent, backgrounds);
+        RedBrush.Color = ReadableColor.Beside(red, backgrounds);
+        // OneWare has a green and an amber for fills alone.
+        GreenBrush.Color = ReadableColor.Beside(Color.Parse("#2E9E4F"), backgrounds);
+        YellowBrush.Color = ReadableColor.Beside(Color.Parse("#C77F0A"), backgrounds);
+
+        OnFillBrush.Color = HostColor("HighlightForegroundBrush", "#FFFFFF");
+        AccentFillBrush.Color = ReadableColor.Beside(ReadableColor.Over(accent, window), OnFillBrush.Color);
+        RedFillBrush.Color = ReadableColor.Beside(ReadableColor.Over(red, window), OnFillBrush.Color);
+        InfoBannerBrush.Color = Banner("NotificationCardInformationBackgroundBrush", ContainerExtensionModule.DockerBlueHex);
+        ErrorBannerBrush.Color = Banner("NotificationCardErrorBackgroundBrush", "#D32F2F");
+
+        Color Banner(string key, string fallback) =>
+            ReadableColor.Beside(ReadableColor.Over(HostColor(key, fallback), dashboard), FontBrush.Color);
     }
 
-    public static IBrush FontColor => _cachedFontColor ?? DefaultFontColor;
-    public static IBrush MutedColor => _cachedMutedColor ?? DefaultMutedColor;
-    public static IBrush AccentColor => _cachedAccentColor ?? DefaultAccentColor;
-    public static IBrush GreenColor => _cachedGreenColor ?? CuratedGreenColor;
-    public static IBrush RedColor => _cachedRedColor ?? DefaultRedColor;
-    public static IBrush YellowColor => _cachedYellowColor ?? CuratedWarningColor;
-    public static IBrush CardBg => _cachedCardBg ?? DefaultCardBg;
+    public static IBrush FontColor => FontBrush;
+    public static IBrush MutedColor => MutedBrush;
+    public static IBrush AccentColor => AccentBrush;
+    public static IBrush GreenColor => GreenBrush;
+    public static IBrush RedColor => RedBrush;
+    public static IBrush YellowColor => YellowBrush;
+    public static IBrush CardBg => CardBrush;
+    public static IBrush BorderColor => BorderLineBrush;
+    public static IBrush SubCardBg => SubCardBrush;
 
-    // Chrome brushes — single source of truth for borders, sub-cards, on-accent text and banners.
-    public static IBrush BorderColor => _cachedBorderColor ?? DefaultBorderColor;
-    public static IBrush SubCardBg => _cachedSubCardBg ?? DefaultSubCardBg;
-    public static IBrush OnAccentColor => _cachedOnAccentColor ?? DefaultOnAccentColor;
-    public static IBrush InfoBannerBg => _cachedInfoBannerBg ?? DefaultSubCardBg;
-    public static IBrush ErrorBannerBg => _cachedErrorBannerBg ?? DefaultRedColor;
+    // The background of a button that carries OnFillColor, and that text.
+    public static IBrush AccentFill => AccentFillBrush;
+    public static IBrush RedFill => RedFillBrush;
+    public static IBrush OnFillColor => OnFillBrush;
+
+    // The backgrounds of the status banner, whose text has FontColor.
+    public static IBrush InfoBannerBg => InfoBannerBrush;
+    public static IBrush ErrorBannerBg => ErrorBannerBrush;
 
     public static readonly FontFamily MonoFont = new("Cascadia Code, Consolas, Menlo, monospace");
 

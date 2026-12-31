@@ -6,8 +6,7 @@ namespace ContainerExtension.Services.Docker;
 
 /// <summary>
 /// Forwards container/tool output to the OneWare tool console with per-execution level gating and optional
-/// timestamps, and provides the shared output-handling utilities (UI-thread dispatch, capture-size capping,
-/// and newline-delimited line draining). One instance is shared by <see cref="DockerExecutionStrategy"/> and
+/// timestamps, and provides the shared output-handling utilities (UI-thread dispatch and capture-size capping). One instance is shared by <see cref="DockerExecutionStrategy"/> and
 /// the container run loop; the current log level flows via <see cref="AsyncLocal{T}"/>, so a
 /// <see cref="BeginScope"/> call on the strategy is observed within the same execution.
 /// </summary>
@@ -96,111 +95,26 @@ internal sealed class DockerToolConsole
         }
     }
 
-    internal static void DrainLines(StringBuilder buffer, ReadOnlySpan<char> textSpan, Func<string, bool>? handler)
+    // Hands the lines of one text to the handler of the tool, together, on the thread of the interface.
+    internal static void Deliver(List<string> lines, Func<string, bool>? handler)
     {
-        if (textSpan.IsEmpty)
+        if (handler is null || lines.Count == 0)
         {
             return;
         }
-
-        string[]? batchArray = null;
-        int batchCount = 0;
-
-        void AddLine(string line)
+        SafeInvoke(() =>
         {
-            if (handler != null)
-            {
-                if (batchArray == null)
-                {
-                    batchArray = System.Buffers.ArrayPool<string>.Shared.Rent(16);
-                }
-                if (batchCount >= batchArray.Length)
-                {
-                    var newArray = System.Buffers.ArrayPool<string>.Shared.Rent(batchArray.Length * 2);
-                    Array.Copy(batchArray, newArray, batchCount);
-                    System.Buffers.ArrayPool<string>.Shared.Return(batchArray);
-                    batchArray = newArray;
-                }
-                batchArray[batchCount++] = line;
-            }
-        }
-
-        int start = 0;
-        while (start < textSpan.Length)
-        {
-            int newlineIdx = textSpan[start..].IndexOf('\n');
-            if (newlineIdx < 0)
-            {
-                break;
-            }
-
-            int lineEndRelative = newlineIdx;
-            int absoluteLineEnd = start + lineEndRelative;
-
-            int lineEndTrimmed = absoluteLineEnd;
-            if (lineEndTrimmed > start && textSpan[lineEndTrimmed - 1] == '\r')
-            {
-                lineEndTrimmed--;
-            }
-
-            string completedLine;
-            if (buffer.Length > 0)
-            {
-                buffer.Append(textSpan[start..lineEndTrimmed]);
-                completedLine = buffer.ToString();
-                buffer.Clear();
-            }
-            else
-            {
-                completedLine = textSpan[start..lineEndTrimmed].ToString();
-            }
-
-            AddLine(completedLine);
-            start = absoluteLineEnd + 1;
-        }
-
-        if (start < textSpan.Length)
-        {
-            buffer.Append(textSpan[start..]);
-        }
-
-        if (batchCount > 0 && batchArray != null)
-        {
-            var finalCount = batchCount;
-            var finalArray = batchArray;
-            SafeInvoke(() =>
+            foreach (var line in lines)
             {
                 try
                 {
-                    for (int idx = 0; idx < finalCount; idx++)
-                    {
-                        try
-                        {
-                            handler!(finalArray[idx]);
-                        }
-                        catch (Exception ex) when (ex is not OutOfMemoryException)
-                        {
-                            ContainerTelemetry.TrackError("DockerExecutionStrategy", "DrainLines callback handler failed", ex);
-                        }
-                    }
+                    handler(line);
                 }
-                finally
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    for (int idx = 0; idx < finalCount; idx++)
-                    {
-                        finalArray[idx] = null!;
-                    }
-                    System.Buffers.ArrayPool<string>.Shared.Return(finalArray);
+                    ContainerTelemetry.TrackError("DockerToolConsole", "The output handler of a tool failed", ex);
                 }
-            });
-        }
-
-        // Defensive OOM Shield: If a container goes rogue and outputs endless text
-        // without newlines, prevent the StringBuilder from crashing the host IDE.
-        if (buffer.Length > 8 * 1024 * 1024) // 8 MB limit
-        {
-            buffer.Clear();
-            ContainerTelemetry.TrackError("DockerExecutionStrategy", "OOM Protection triggered: buffer exceeded 8MB threshold without newlines", null);
-        }
+            }
+        });
     }
 }

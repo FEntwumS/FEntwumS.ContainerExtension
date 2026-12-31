@@ -13,7 +13,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 {
   "ts": "2026-03-21T09:45:12.345Z",
   "image": "hdlc/ghdl:yosys",
-  "digest": "sha256:abc123...",
+  "image_digest": "sha256:abc123...",
   "tool": "ghdl",
   "duration_s": 4.23,
   "exit": 0,
@@ -27,7 +27,7 @@ Tool executions, in a container or through the native fallback, are recorded as 
 | ----- | ----------- |
 | `ts` | ISO 8601 UTC timestamp |
 | `image` | Docker image used |
-| `digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine in Docker's classic image store, `local:` and its ID, which this engine alone knows |
+| `image_digest` | SHA-256 digest of the image at its registry, by which the same image can be pulled on every machine; for an image without one, such as one built on this machine in Docker's classic image store, `local:` and its ID, which this engine alone knows. Entries of release 1.2.10 and earlier have the key `digest` instead, which the extension no longer reads, since 1.2.9 and earlier wrote the ID of the image there |
 | `tool` | Tool name (e.g., ghdl, yosys, nextpnr) |
 | `duration_s` | Wall-clock execution time in seconds |
 | `exit` | Container exit code (0 = success) |

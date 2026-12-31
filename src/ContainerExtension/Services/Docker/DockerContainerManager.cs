@@ -17,9 +17,8 @@ public sealed class DockerContainerManager : IDisposable
     private readonly SemaphoreSlim _listSemaphore = new(1, 1);
     private volatile bool _disposed;
 
-    // Upper bound on a not-yet-terminated live-log line, so carriage-return-only output cannot grow the
-    // pending buffer without bound.
-    private const int MaxPendingLineChars = 64 * 1024;
+    /// <summary>How many of the last lines of a log are asked for when its window opens, and at most kept there.</summary>
+    internal const int LogLinesMax = 2500;
 
     private IList<ContainerListResponse>? _cachedContainers;
     private long _containersCacheExpiration;
@@ -298,12 +297,13 @@ public sealed class DockerContainerManager : IDisposable
             using var stream = await _client.Containers.GetContainerLogsAsync(
               containerId,
               false,
-              new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true, Tail = "500" },
+              new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true, Tail = LogLinesMax.ToString(System.Globalization.CultureInfo.InvariantCulture) },
               ct).ConfigureAwait(false);
 
             var stdoutDecoder = System.Text.Encoding.UTF8.GetDecoder();
             var stderrDecoder = System.Text.Encoding.UTF8.GetDecoder();
-            var sb = new System.Text.StringBuilder(1024);
+            var stdoutLines = new OutputLines();
+            var stderrLines = new OutputLines();
 
             while (!ct.IsCancellationRequested)
             {
@@ -323,74 +323,19 @@ public sealed class DockerContainerManager : IDisposable
                     break;
                 }
 
-                var decoder = result.Target == global::Docker.DotNet.MultiplexedStream.TargetStream.StandardError ? stderrDecoder : stdoutDecoder;
+                var (decoder, lines) = result.Target == global::Docker.DotNet.MultiplexedStream.TargetStream.StandardError
+                    ? (stderrDecoder, stderrLines)
+                    : (stdoutDecoder, stdoutLines);
                 var charCount = decoder.GetChars(buffer, 0, result.Count, charBuf, 0, flush: false);
-                int start = 0;
-                for (int i = 0; i < charCount; i++)
+                foreach (var line in lines.Add(charBuf.AsSpan(0, charCount)))
                 {
-                    if (charBuf[i] == '\n')
-                    {
-                        int length = i - start;
-                        if (length > 0 && charBuf[start + length - 1] == '\r')
-                        {
-                            length--;
-                        }
-
-                        var slice = new ReadOnlySpan<char>(charBuf, start, length);
-                        if (sb.Length > 0)
-                        {
-                            sb.Append(slice);
-                            if (sb.Length > 0 && sb[sb.Length - 1] == '\r')
-                            {
-                                sb.Length--;
-                            }
-                            yield return sb.ToString();
-                            sb.Clear();
-                        }
-                        else
-                        {
-                            yield return new string(slice);
-                        }
-                        start = i + 1;
-                    }
-                }
-
-                if (start < charCount)
-                {
-                    sb.Append(charBuf, start, charCount - start);
-                }
-
-                // Carriage-return-only output (progress bars) never reaches a '\n'; flush the pending
-                // buffer when it hits the cap so it cannot grow without bound.
-                if (sb.Length >= MaxPendingLineChars)
-                {
-                    yield return sb.ToString();
-                    sb.Clear();
+                    yield return line;
                 }
             }
 
-            var remainingStdout = stdoutDecoder.GetChars(Array.Empty<byte>(), 0, 0, charBuf, 0, flush: true);
-            if (remainingStdout > 0)
+            foreach (var line in stdoutLines.End().Concat(stderrLines.End()))
             {
-                sb.Append(charBuf, 0, remainingStdout);
-            }
-            var remainingStderr = stderrDecoder.GetChars(Array.Empty<byte>(), 0, 0, charBuf, 0, flush: true);
-            if (remainingStderr > 0)
-            {
-                sb.Append(charBuf, 0, remainingStderr);
-            }
-
-            if (sb.Length > 0)
-            {
-                int len = sb.Length;
-                while (len > 0 && (sb[len - 1] == '\r' || sb[len - 1] == '\n'))
-                {
-                    len--;
-                }
-                if (len > 0)
-                {
-                    yield return sb.ToString(0, len);
-                }
+                yield return line;
             }
         }
         finally

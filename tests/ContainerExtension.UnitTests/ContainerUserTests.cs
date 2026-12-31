@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ContainerExtension.Services.Docker;
 using Docker.DotNet.Models;
 using OneWare.Essentials.ToolEngine;
@@ -145,9 +146,9 @@ public sealed class ContainerUserTests : IDisposable
     }
 
     // Some engines stall /info while everything a run needs works. The first run waits for it until its time is up; the
-    // next one does not wait again. The dashboard still asks.
+    // next one asks again but goes on without the answer. An engine that was slow only once is known to the run after it.
     [Fact]
-    public async Task RunsAfterAStalledInfo_DoNotWaitForItAgain()
+    public async Task RunsAfterAStalledInfo_AskAgainWithoutWaiting()
     {
         using var testEnded = new ManualResetEventSlim();
         var port = DockerDaemonDouble.FreePort();
@@ -155,11 +156,13 @@ public sealed class ContainerUserTests : IDisposable
         daemon.RunsContainers = true;
         daemon.OnImageInspect = () => { };
         daemon.OnSystemInfo = () => testEnded.Wait(TimeSpan.FromSeconds(60));
+        daemon.SystemInfo = "{\"NCPU\":2,\"SecurityOptions\":[\"name=rootless\"]}";
+        var created = "";
+        daemon.OnContainerCreate = body => created = body;
         using var provider = new E2ETestServiceProvider();
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.DaemonSocketSetting, $"http://127.0.0.1:{port}");
         provider.SettingsService.SetSettingValue(ContainerExtensionModule.PullPolicySetting, "never");
         using var strategy = new DockerExecutionStrategy(provider) { HostFeedback = new RecordingRunFeedback() };
-        int Questions() => daemon.Paths.Count(path => path.EndsWith("/info", StringComparison.Ordinal));
         async Task<bool> RunAsync() => (await strategy.ExecuteAsync(new ToolCommand
         {
             Executable = "yosys",
@@ -169,12 +172,19 @@ public sealed class ContainerUserTests : IDisposable
         }, TestContext.Current.CancellationToken)).success;
 
         Assert.True(await RunAsync());
+        var second = Stopwatch.StartNew();
         Assert.True(await RunAsync());
-        Assert.Equal(1, Questions());
+        Assert.InRange(second.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(4));
+        Assert.Equal(2, daemon.Paths.Count(path => path.EndsWith("/info", StringComparison.Ordinal)));
 
+        // The engine answers the question of the second run now, after that run has ended, and a run soon has the answer.
         testEnded.Set();
-        await strategy.GetSystemInfoAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(2, Questions());
+        const string rootless = "\"User\":\"0:0\"";
+        for (var i = 0; i < 20 && !created.Contains(rootless, StringComparison.Ordinal); i++)
+        {
+            Assert.True(await RunAsync());
+        }
+        Assert.Equal(!OperatingSystem.IsWindows(), created.Contains(rootless, StringComparison.Ordinal));
     }
 
     [Fact]

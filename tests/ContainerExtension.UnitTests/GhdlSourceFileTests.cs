@@ -55,6 +55,19 @@ public sealed class GhdlSourceFileTests : IDisposable
     }
 
     [Theory]
+    [InlineData("ghdl", "-r top -gSRC=rtl/leaf.vhd", "-r --work=board top -gSRC=rtl/leaf.vhd")]
+    [InlineData("/opt/ghdl-tools/bin/yosys", "-m ghdl rtl/top.vhd", "-m ghdl rtl/top.vhd")]
+    public void AGenericOrAnotherTool_KeepsItsArguments(string executable, string arguments, string expected)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows reads the arguments as release 1.2.10 did.");
+        }
+
+        Assert.Equal($"{Path.GetFileName(executable)} {expected}", ContainerCommand(arguments, executable));
+    }
+
+    [Theory]
     [InlineData("-m --work=board top", 1)]
     [InlineData("-e --work=board top", 1)]
     [InlineData("-r --work=board top", 1)]
@@ -80,13 +93,13 @@ public sealed class GhdlSourceFileTests : IDisposable
         Assert.Equal("done", output.Trim());
     }
 
-    private string ContainerCommand(string arguments)
-        => string.Join(' ', DockerCommandBuilder.BuildContainerParameters("img:latest", CommandOf(arguments), null, null, null, (_, _) => { }).Cmd);
+    private string ContainerCommand(string arguments, string executable = "ghdl")
+        => string.Join(' ', DockerCommandBuilder.BuildContainerParameters("img:latest", CommandOf(arguments, executable), null, null, null, (_, _) => { }).Cmd);
 
-    private ToolCommand CommandOf(string arguments) => new()
+    private ToolCommand CommandOf(string arguments, string executable = "ghdl") => new()
     {
-        Executable = "ghdl",
-        ToolName = "ghdl",
+        Executable = executable,
+        ToolName = Path.GetFileName(executable),
         WorkingDirectory = _project,
         CommandArguments = arguments.Split(' ').Select(a => (ICommandArgument)new E2ETestCommandArgument(a)).ToList()
     };

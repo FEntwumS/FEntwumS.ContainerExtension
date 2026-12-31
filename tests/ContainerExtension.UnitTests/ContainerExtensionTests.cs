@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using Avalonia.Media;
 using ContainerExtension.Validations;
 using ContainerExtension.Services.Docker;
@@ -377,81 +376,6 @@ public sealed class ContainerExtensionTests : IDisposable
         }
 
         ContainerTelemetry.ClearEntries();
-    }
-
-    [Fact]
-    public void DrainLines_SingleLine_InvokedWithoutNewline()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-        DockerToolConsole.DrainLines(buffer, "hello\n", s => { lines.Add(s); return true; });
-        Assert.Single(lines);
-        Assert.Equal("hello", lines[0]);
-        Assert.Equal(0, buffer.Length);
-    }
-
-    [Fact]
-    public void DrainLines_MultiLine_SplitsCorrectly()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-        DockerToolConsole.DrainLines(buffer, "line1\nline2\nline3\n", s => { lines.Add(s); return true; });
-        Assert.Equal(3, lines.Count);
-        Assert.Equal("line1", lines[0]);
-        Assert.Equal("line2", lines[1]);
-        Assert.Equal("line3", lines[2]);
-    }
-
-    [Fact]
-    public void DrainLines_CarryOver_BuffersIncompleteLines()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-
-        DockerToolConsole.DrainLines(buffer, "partial", s => { lines.Add(s); return true; });
-        Assert.Empty(lines);
-        Assert.Equal("partial", buffer.ToString());
-
-        DockerToolConsole.DrainLines(buffer, " line\n", s => { lines.Add(s); return true; });
-        Assert.Single(lines);
-        Assert.Equal("partial line", lines[0]);
-    }
-
-    [Fact]
-    public void DrainLines_CrLf_StripsCarriageReturn()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-        DockerToolConsole.DrainLines(buffer, "windows\r\n", s => { lines.Add(s); return true; });
-        Assert.Single(lines);
-        Assert.Equal("windows", lines[0]);
-    }
-
-    [Fact]
-    public void DrainLines_NullHandler_DoesNotThrow()
-    {
-        var buffer = new StringBuilder();
-        var ex = Record.Exception(() => DockerToolConsole.DrainLines(buffer, "text\n", null));
-        Assert.Null(ex);
-    }
-
-    [Fact]
-    public void DrainLines_EmptyInput_NoInvocation()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-        DockerToolConsole.DrainLines(buffer, "", s => { lines.Add(s); return true; });
-        Assert.Empty(lines);
-    }
-
-    [Fact]
-    public void DrainLines_NoTrailingNewline_BufferedNotEmitted()
-    {
-        var buffer = new StringBuilder();
-        var lines = new List<string>();
-        DockerToolConsole.DrainLines(buffer, "no newline", s => { lines.Add(s); return true; });
-        Assert.Empty(lines);
-        Assert.Equal("no newline", buffer.ToString());
     }
 
     [Theory]
@@ -1009,9 +933,9 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
     [Fact]
-    public void MapPathToContainer_RelativePathThroughASymlink_KeepsTheResolvedPath()
+    public void MapPathToContainer_RelativePathThroughASymlink_StaysAsItIs_ButOnWindows()
     {
-        // The target of an absolute link is a host path, which does not exist inside the container.
+        // The word can be a name as well, such as link/u1 for a cell of a module link. Windows keeps the resolved path.
         var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var realDir = Path.Combine(tempDir, "real");
         Directory.CreateDirectory(realDir);
@@ -1026,7 +950,7 @@ public sealed class ContainerExtensionTests : IDisposable
                 Assert.Skip("This host does not allow creating a symbolic link.");
             }
 
-            Assert.Equal("/workspace/real/a.v", DockerCommandBuilder.MapPathToContainer("link/a.v", tempDir));
+            Assert.Equal(OperatingSystem.IsWindows() ? "/workspace/real/u1" : "link/u1", DockerCommandBuilder.MapPathToContainer("link/u1", tempDir));
         }
         finally
         {
@@ -1185,7 +1109,7 @@ public sealed class ContainerExtensionTests : IDisposable
         var result1 = DockerCommandBuilder.MapPathToContainer("--work=/work/.oneware/ghdl-dummy/ghdl", "/workspace/myproj");
         Assert.Equal("--work=ghdl", result1);
 
-        var result2 = DockerCommandBuilder.MapPathToContainer("-work=C:\\windows\\path\\libname", "/workspace/myproj");
+        var result2 = DockerCommandBuilder.MapPathToContainer("-work=" + HostAbs("windows/path/libname"), "/workspace/myproj");
         Assert.Equal("-work=libname", result2);
     }
 
@@ -1509,58 +1433,6 @@ public sealed class ContainerExtensionTests : IDisposable
     }
 
     [Fact]
-    public void ShouldMapArgument_ExcludesUrls()
-    {
-        Assert.False(DockerCommandBuilder.ShouldMapArgument("http://localhost:8080/path"));
-        Assert.False(DockerCommandBuilder.ShouldMapArgument("https://github.com/FEntwumS"));
-        Assert.True(DockerCommandBuilder.ShouldMapArgument("/workspace/file.txt"));
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_YosysScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json /workspace/build/synth.json", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_YosysScriptWithQuotesTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"\"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\"";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("\"synth_gatemate -top  Verilog_Blink -luttree -nomx8; write_json /workspace/build/synth.json\"", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_MultilineScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"synth_gatemate -top Verilog_Blink\nwrite_json\t{HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\r\n#comment";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("synth_gatemate -top Verilog_Blink\nwrite_json\t/workspace/build/synth.json\r\n#comment", result);
-    }
-
-    [Fact]
-    public void MapCommandScriptPaths_NestedQuotesScriptTest()
-    {
-        var workingDirFull = HostAbs("work/OneWareStudio/Projects/Verilog_Blink");
-        var workingDirCanonical = workingDirFull;
-        var script = $"'\"synth_gatemate -top Verilog_Blink; write_json {HostAbs("work/OneWareStudio/Projects/Verilog_Blink/build/synth.json")}\"'";
-
-        var result = DockerCommandBuilder.MapCommandScriptPaths(script, workingDirFull, workingDirCanonical);
-        Assert.Equal("'\"synth_gatemate -top Verilog_Blink; write_json /workspace/build/synth.json\"'", result);
-    }
-
-    [Fact]
     public void BuildContainerParameters_GhdlMakeWithVhdlFile_MapsToUnitName()
     {
         var command = new ToolCommand
@@ -1746,7 +1618,7 @@ public sealed class ContainerExtensionTests : IDisposable
             "test_image", command, null!, null, null, (c, l) => { });
 
         var shellCmd = string.Join(" ", param.Cmd!);
-        Assert.Equal("ghdl file/name.vhd", shellCmd);
+        Assert.Equal(OperatingSystem.IsWindows() ? "ghdl file/name.vhd" : @"ghdl file\name.vhd", shellCmd);
     }
 
     [Theory]

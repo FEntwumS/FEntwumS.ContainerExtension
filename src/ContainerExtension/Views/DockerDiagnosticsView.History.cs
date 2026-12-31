@@ -71,7 +71,8 @@ public partial class DockerDiagnosticsView
                 {
                     // Compute a simple fingerprint to prevent layout thrashing on every tick
                     var leavesOutSuccesses = ContainerTelemetry.LeavesOutSuccessfulRuns;
-                    var fp = HashCode.Combine(totalRuns, _searchFilter ?? string.Empty, retentionStr, _historySort.column, _historySort.ascending, leavesOutSuccesses);
+                    var emptyHistory = EmptyHistory(leavesOutSuccesses, ContainerTelemetry.LeavesOutEveryRun);
+                    var fp = HashCode.Combine(totalRuns, _searchFilter ?? string.Empty, retentionStr, _historySort.column, _historySort.ascending, emptyHistory);
                     if (entries.Count > 0)
                     {
                         fp = HashCode.Combine(fp, entries[0].Timestamp);
@@ -110,7 +111,7 @@ public partial class DockerDiagnosticsView
                     {
                         newChildren.Add(new TextBlock
                         {
-                            Text = "No executions recorded yet. Run a tool to see history here.",
+                            Text = emptyHistory,
                             Foreground = MutedColor,
                             FontSize = 11,
                             FontStyle = FontStyle.Italic,
@@ -201,6 +202,16 @@ public partial class DockerDiagnosticsView
         totalRuns == 0 ? ""
         : leavesOutSuccesses ? $"{totalRuns} runs recorded, at Errors Only without the successful ones | avg {avgDuration}s"
         : $"{totalRuns} runs | {successRate}% success | avg {avgDuration}s";
+
+    // What stands in place of an empty history. At the default log level it stays empty after a successful run, so the
+    // sentence names the level and where to change it.
+    internal static string EmptyHistory(bool leavesOutSuccesses, bool leavesOutEveryRun)
+    {
+        const string how = "To record every run, set Log Level to Info with Configure Settings...";
+        return leavesOutEveryRun ? $"The Log Level Off records no runs. {how}"
+            : leavesOutSuccesses ? $"No failed or cancelled run recorded yet. The Log Level Errors Only leaves successful runs out. {how}"
+            : "No executions recorded yet. Run a tool to see history here.";
+    }
 
     private static StackPanel? BuildTelemetryStatsRow(string runFigures, bool logExists)
     {

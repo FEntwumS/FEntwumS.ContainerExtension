@@ -15,9 +15,13 @@ namespace ContainerExtension.Views;
 /// </summary>
 public partial class DockerDiagnosticsView
 {
-    /// <summary>Re-runs <see cref="PopulateImages"/> against the last cached image snapshot.</summary>
-    private void RepopulateImagesFromCache()
+    // Builds the section again from the last answer of the engine, under the same condition as RepaintContainers.
+    private void RepaintImages()
     {
+        if (_wasDockerOnline != true)
+        {
+            return;
+        }
         IList<Docker.DotNet.Models.ImagesListResponse> localImages;
         (int imageCount, long totalSizeBytes, long reclaimableBytes) localDiskUsage;
         lock (_cachedDataLock)
@@ -127,7 +131,7 @@ public partial class DockerDiagnosticsView
           key =>
           {
               ToggleSort(ref _imageSort, key);
-              RepopulateImagesFromCache();
+              RepaintImages();
           },
           "250,8,80,8,150,8,Auto",
           ThreeColumnIndices));
@@ -173,7 +177,6 @@ public partial class DockerDiagnosticsView
                 VerticalAlignment = VerticalAlignment.Center,
                 Command = new AsyncRelayCommand(async () =>
                 {
-                    var prevTip = ToolTip.GetTip(removeBtn);
                     // Image deletion is destructive and irreversible without a re-pull. Disable the
                     // button before the confirm dialog so a rapid second click cannot stack dialogs.
                     removeBtn.IsEnabled = false;
@@ -187,6 +190,7 @@ public partial class DockerDiagnosticsView
                         removeBtn.Content = "Removing...";
                         await _strategy.RemoveImageAsync(imageId, CancellationToken.None);
                         await RefreshAllAsync();
+                        RepaintImages();
                     }
                     catch (Exception ex)
                     {
@@ -195,10 +199,7 @@ public partial class DockerDiagnosticsView
                         removeBtn.Content = "Error";
                         ToolTip.SetTip(removeBtn, $"Failed to remove: {ex.Message}");
                         await Task.Delay(3000, CancellationToken.None);
-                        if (!_hasAttached) return;
-                        removeBtn.Content = "Remove";
-                        ToolTip.SetTip(removeBtn, prevTip);
-                        removeBtn.IsEnabled = true;
+                        RepaintImages();
                     }
                 })
             };
@@ -215,14 +216,14 @@ public partial class DockerDiagnosticsView
             var remaining = taggedImages.Count - MaxVisibleRows;
             newChildren.Add(CreateToggleMoreButton(
                 $"... and {remaining} more (click to show all)",
-                () => { _showAllImages = true; RepopulateImagesFromCache(); },
+                () => { _showAllImages = true; RepaintImages(); },
                 $"Show all {remaining} additional images"));
         }
         else if (_showAllImages && taggedImages.Count > MaxVisibleRows)
         {
             newChildren.Add(CreateToggleMoreButton(
                 "Show less",
-                () => { _showAllImages = false; RepopulateImagesFromCache(); },
+                () => { _showAllImages = false; RepaintImages(); },
                 "Show fewer images"));
         }
 

@@ -65,11 +65,14 @@ graph TD
 | `Services/Docker/DockerConnectionProvider` | Daemon connection health, runtime detection and system-info caching |
 | `Services/Docker/DockerContainerManager` | Container list, logs, metrics, stop, start, restart and remove for the dashboard |
 | `Services/Docker/DockerImageManager` | Image list, update of the tools' images, disk usage and removal for the dashboard |
-| `Services/Docker/DockerCommandBuilder` | Host-to-container path mapping, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
+| `Services/Docker/DockerCommandBuilder` | The mounted folder, the container's create parameters (hardening, limits, ports, labels, environment) and `.env` parsing |
+| `Services/Docker/UnixArguments` | Finds the paths in the arguments of a tool on Linux and macOS and maps them into the container |
+| `Services/Docker/WindowsArguments` | The same on Windows, with the code of release 1.2.10 |
 | `Services/Docker/BindValidator` | Canonicalizes each bind mount and rejects critical host and container paths |
 | `Services/Docker/ContainerRunner` | The run itself: pull per the pull policy, create, attach or follow the logs, start, demultiplex the output, sample resources, wait, and stop and remove |
 | `Services/Docker/ContainerReaper` | Tracks the containers of the session, removes them on exit, Ctrl-C or disposal, and sweeps leftovers of the extension at startup |
-| `Services/Docker/DockerToolConsole` | Level-gated tool-console output with optional timestamps, and line draining for the output streams |
+| `Services/Docker/DockerToolConsole` | Level-gated tool-console output with optional timestamps |
+| `Services/Docker/OutputLines` | Splits the output of a tool into lines as it arrives, for a run and for the log window |
 | `Services/Docker/HandlerVerdict` | Records whether an output or error handler rejected a line, which fails the run |
 | `Services/Docker/HostRunFeedback` | OneWare's own channels for a run: the output window, the error log and the status bar entry |
 | `Services/Docker/NativeFallbackExecutor` | Finds the tool on the host `PATH` and runs it there when the daemon is unreachable and native fallback is allowed |
@@ -81,7 +84,7 @@ graph TD
 | `Services/GitHubReleaseClient` | GitHub release lookups for the toolchain image |
 | `Services/CappedHttpResponse` | Size-capped reading of the registry and GitHub answers |
 | `Validations/*` | The setting validators: container name prefix, daemon socket, image reference, memory and CPU limits |
-| `Views/DockerDiagnosticsView` | Docker Desktop-style live dashboard, split by section into partial classes; `ActiveConfigLayout`, `ByteSize`, `DashboardFingerprint`, `LogEditor`, `LogText`, `RefreshInterval`, `TerminalReport`, `ToolchainImageBox` and `UIBuilderHelpers` support it |
+| `Views/DockerDiagnosticsView` | Docker Desktop-style live dashboard, split by section into partial classes; `ActiveConfigLayout`, `ByteSize`, `DashboardFingerprint`, `LogEditor`, `LogText`, `ReadableColor`, `RefreshInterval`, `TerminalReport`, `ToolchainImageBox` and `UIBuilderHelpers` support it |
 | `ViewModels/DockerDiagnosticsViewModel` | `ExtendedTool` docking adapter for the dashboard |
 
 ## Image Resolution Hierarchy

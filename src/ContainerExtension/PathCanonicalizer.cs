@@ -43,8 +43,9 @@ internal static class PathCanonicalizer
             }
 
             string remainder = absolutePath.Substring(root.Length);
-            var separatorChars = new char[] { '/', '\\' };
-            var components = remainder.Split(separatorChars, StringSplitOptions.RemoveEmptyEntries);
+            // The separators of the host: on Linux and macOS a backslash is part of a name.
+            char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+            var components = remainder.Split(separators, StringSplitOptions.RemoveEmptyEntries);
 
             string current = root;
 

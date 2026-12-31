@@ -98,12 +98,33 @@ it lies in a folder shared with the virtual machine.
 
 OneWare Studio offers some programs of the OSS CAD Suite by names that the suite no longer or never
 had. Such a call fails in the container, as it does with a native installation of the same suite.
-Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-29, these are:
+Compared with OneWare Studio 1.0.48 and OSS CAD Suite 2026-12-30, these are:
 
 - `nextpnr-machxo2` and `nextpnr-gowin`, two choices of the **NextPnr Tool** setting. Both device
   families are part of `nextpnr-himbaechel`, which is a choice of the same setting; it takes the device
   with `--device` and its other options in a form of its own.
 - `gmupack`, a tool with an execution strategy of its own. The program is called `gmunpack`.
+
+## On Windows, a check that names a part of the design can pass falsely
+
+On Windows, every `\` in an argument becomes a `/`, and a relative path through a symbolic link or a
+junction becomes the path it leads to. Both also happen to a name of yosys: `select -assert-none top/\u_core`
+arrives with `top//u_core`, and `select -assert-none cpu/u1` with `/workspace/ip/cpu/u1` when the working
+directory holds a link or a junction `cpu` to `ip/cpu`. Such a name matches nothing, so the check passes.
+This holds for every release; up to 1.2.10, Linux and macOS did the same.
+
+Windows also reads a pattern with one letter in front of a colon, such as `t:$mul`, `w:clk` or
+`top/t:$mul`, as a path on a drive. Releases 1.0.0 to 1.2.1 replaced such a pattern without an error,
+`t:$mul` by `/workspace/invalid_escaped_path`, so a check with one passed. Since 1.2.2, it fails the run
+with an error that names it, unless the path it reads as lies inside the project. That of `t:$mul` does
+when the working directory of the tool is the root of drive `T:`, and that of `top/c:u1` when the current
+folder of OneWare Studio lies in the project on drive `C:`, since Windows reads `c:u1` from there. The
+pattern then arrives changed, and the check can pass as before. Releases 1.0.0 to 1.1.0 also rewrote every
+name with a slash, such as `top/u1`, on every system. What this section says of Windows follows from the
+code and was not tried there.
+
+Workaround: put the check into a file and run it with `yosys -s <file>`, or confirm it by hand. In its
+line `Running command`, yosys shows the script as it arrived.
 
 ## Folders that a run creates for its outputs
 
@@ -172,14 +193,9 @@ resource limits, I/O streaming, and telemetry. The following are explicit non-go
 - **A formal security proof of the host daemon.** The implementation hardens the *client* boundary:
   named-pipe server-process trust verification on Windows, socket-owner checks on Unix,
   critical-path bind blocking, workspace path containment that fails a run on a path argument it
-  recognizes as a path outside the mounted folder (a path on its own or after `=` counts only when it
-  holds a `/` or `\`, is rooted, starts with `~/` or `~\` or follows `--workdir=`, so a bare `..`
-  reaches the tool unchecked, and a value that holds `://`, such as a URL, can reach the tool
-  unchecked; a path attached directly to an option, without `=` and other than a path after `-P` or a
-  rooted, `~/` or `~\` path after `-o`, such as `-I/abs/include`, is checked only when it holds a `/`
-  or `\` and only as a whole, its option letters read as its first folder, so a `..` right after them
-  can lead the tool up to two levels further up than the check sees;
-  [Workspace Access](configuration.md#workspace-access) gives the full rule), unprivileged containers
+  recognizes as a path outside the mounted folder (a path it is not sure of, such as that of
+  `-I/abs/include`, reaches the tool unchecked, and so do a bare `..` and a URL;
+  [Paths in Arguments](configuration.md#paths-in-arguments) gives the full rule), unprivileged containers
   only (`--cap-drop=ALL`, `--security-opt no-new-privileges`, a PID-count cap), SSRF gating on
   registry hosts, and telemetry credential scrubbing. It does not, and cannot, prove the host
   container daemon trustworthy. A compromised or misconfigured daemon is outside the trust model. The

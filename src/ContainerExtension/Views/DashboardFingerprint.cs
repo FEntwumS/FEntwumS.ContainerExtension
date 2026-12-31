@@ -23,4 +23,22 @@ internal static class DashboardFingerprint
         }
         return fp;
     }
+
+    /// <summary>
+    /// Fingerprints the images by id and names. An id stands for the content, so the size needs no look of its own, while
+    /// a tag can be set and taken away without a new id.
+    /// </summary>
+    internal static int ForImages(IList<ImagesListResponse> images)
+    {
+        var fp = images.Count;
+        foreach (var image in images)
+        {
+            fp = HashCode.Combine(fp, image.ID);
+            foreach (var tag in image.RepoTags ?? [])
+            {
+                fp = HashCode.Combine(fp, tag);
+            }
+        }
+        return fp;
+    }
 }
