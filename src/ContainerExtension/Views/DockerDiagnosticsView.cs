@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using CommunityToolkit.Mvvm.Input;
 using OneWare.Essentials.Services;
 using OneWare.Essentials.Models;
@@ -48,6 +49,13 @@ public partial class DockerDiagnosticsView : UserControl
     // and would echo them literally, turning "docker ..." into "^E^Udocker ..." (command not found), so the
     // reset is suppressed on Windows.
     private static readonly string TerminalLineReset = OperatingSystem.IsWindows() ? string.Empty : "\u0005\u0015";
+
+    // Shows the hint of an empty text box in a color of the palette. The host's theme draws it in half the opacity of the
+    // text, too pale to read; only a style with a condition, such as ":empty", goes before a value of its template.
+    private static Style ReadableHint() => new(x => x.OfType<TextBox>().Class(":empty").Template().OfType<TextBlock>())
+    {
+        Setters = { new Setter(OpacityProperty, 1.0), new Setter(TextBlock.ForegroundProperty, MutedColor) },
+    };
 
     // Runs a command of the container runtime in OneWare's terminal, quoted for the shell OneWare opens there. Building
     // the command can wait for the engine; the terminal is then started on the thread of the caller, the UI thread.
@@ -136,7 +144,6 @@ public partial class DockerDiagnosticsView : UserControl
     private IList<Docker.DotNet.Models.ImagesListResponse> _cachedImages = Array.Empty<Docker.DotNet.Models.ImagesListResponse>();
     private bool _showAllImages;
     private (int imageCount, long totalSizeBytes, long reclaimableBytes) _cachedDiskUsage;
-    private Docker.DotNet.Models.SystemInfoResponse? _cachedSystemInfo; // last non-null snapshot, for theme repaints
 
     // Search/Filter State
     private string _searchFilter = "";
@@ -163,13 +170,13 @@ public partial class DockerDiagnosticsView : UserControl
         _terminalService = serviceProvider.Resolve<ITerminalManagerService>();
         InitializeContainerCommands();
 
-        // Resolve the IDE's theme background brush
-        UpdateBackgroundBrush();
-
-        // Register to ActualThemeVariantChanged to repaint when the host theme is toggled.
-        // Held in a field so it can be detached in DetachedFromVisualTree (lifecycle hygiene).
-        _themeChangedHandler = (sender, args) => UpdateThemeColors();
+        // The palette is taken from the host's theme here, on every attach and with every change of the theme while the
+        // dashboard is open. Held in a field so it can be detached in DetachedFromVisualTree (lifecycle hygiene).
+        InitializeBrushes();
+        Background = SubCardBg;
+        _themeChangedHandler = (_, _) => InitializeBrushes();
         ActualThemeVariantChanged += _themeChangedHandler;
+        Styles.Add(ReadableHint());
 
         _pluginVersion = CachedPluginVersion;
 
@@ -550,7 +557,9 @@ public partial class DockerDiagnosticsView : UserControl
             }
             _detachCleanupCts = null;
 
-            // Re-arm the theme handler detached on the previous teardown (idempotent: detach first).
+            // Re-arm the theme handler detached on the previous teardown (idempotent: detach first). The theme can have
+            // changed since.
+            InitializeBrushes();
             ActualThemeVariantChanged -= _themeChangedHandler;
             ActualThemeVariantChanged += _themeChangedHandler;
 
@@ -617,74 +626,6 @@ public partial class DockerDiagnosticsView : UserControl
                 }
             }, TaskScheduler.Default);
         };
-    }
-
-    private void UpdateBackgroundBrush()
-    {
-        object? bgRes = null;
-        Application.Current?.TryFindResource("ThemeBackgroundBrushOp", Application.Current.ActualThemeVariant, out bgRes);
-        bgRes ??= Application.Current?.FindResource("ThemeBackgroundBrushOp");
-        Background = (bgRes as IBrush) ?? Brushes.Transparent;
-    }
-
-    private void UpdateThemeColors()
-    {
-        UpdateBackgroundBrush();
-        UIBuilderHelpers.InitializeBrushes();
-
-        // Repaint static elements using the new brushes
-        _headerTitle.Foreground = FontColor;
-        _searchBox.Foreground = FontColor;
-        _lastRefreshedText.Foreground = MutedColor;
-        _countdownText.Foreground = MutedColor;
-        _refreshIndicator.Background = GreenColor;
-
-        // Repaint the data sections from cached state rather than re-querying the daemon: a
-        // light/dark toggle must never trigger network I/O just to recolor the UI.
-        RepaintSectionsFromCache();
-    }
-
-    /// <summary>
-    /// Rebuilds the data-driven sections using the last cached daemon snapshot so a theme change
-    /// recolors every row without a Docker round-trip. Fingerprints are reset so the populate
-    /// methods do not short-circuit on unchanged data.
-    /// </summary>
-    private void RepaintSectionsFromCache()
-    {
-        IList<Docker.DotNet.Models.ContainerListResponse> containers;
-        IList<Docker.DotNet.Models.ImagesListResponse> images;
-        (int imageCount, long totalSizeBytes, long reclaimableBytes) diskUsage;
-        lock (_cachedDataLock)
-        {
-            containers = _cachedContainers;
-            images = _cachedImages;
-            diskUsage = _cachedDiskUsage;
-        }
-
-        // Force a rebuild even though the underlying data is unchanged.
-        _lastContainerFingerprint = 0;
-        _lastImageFingerprint = 0;
-        _lastTelemetryFingerprint = 0;
-
-        try
-        {
-            PopulateStatus(_wasDockerOnline == true, _cachedSystemInfo);
-            if (_wasDockerOnline == true)
-            {
-                PopulateContainers(containers);
-                PopulateImages(images, diskUsage);
-            }
-            else
-            {
-                PopulateOfflineSections();
-            }
-            PopulateConfig(_strategy.GetActiveSettingsSummary());
-            _ = PopulateTelemetryAsync();
-        }
-        catch (Exception ex)
-        {
-            ContainerTelemetry.TrackError("DockerDiagnosticsView", "RepaintSectionsFromCache", ex);
-        }
     }
 
     // Drag & Drop Handlers for Search Box
@@ -1104,18 +1045,12 @@ public partial class DockerDiagnosticsView : UserControl
         {
             return;
         }
-        _headerTitle.Text = ContainerExtensionModule.DashboardTitle;
+        UpdateHeaderBadge(containers.Count);
         ToolTip.SetTip(_headerTitle, null);
         PopulateStatus(true, info);
 
         // KPI metrics (online state). The daemon is reachable here even when info is null (degraded:
         // /info failed but the liveness ping in RefreshAllAsync succeeded), so the card stays green.
-        // Cache the last non-null system info so a theme repaint (RepaintSectionsFromCache) can render it
-        // without a daemon round-trip, instead of falsely reporting it temporarily unavailable.
-        if (info != null)
-        {
-            _cachedSystemInfo = info;
-        }
         _metricDaemonStatusText.Text = "Online";
         _metricDaemonDetailText.Text = info != null
             ? $"{info.Name ?? "Connected"} ({_strategy.DetectedRuntime})"
@@ -1158,7 +1093,7 @@ public partial class DockerDiagnosticsView : UserControl
         // Skip-if-unchanged: compare a lightweight fingerprint of container/image data to avoid a
         // full UI tree rebuild when nothing has changed (critical at 2s/5s refresh rates).
         var containerFp = DashboardFingerprint.ForContainers(containers);
-        var imageFp = HashCode.Combine(images.Count, images.Sum(i => i.Size));
+        var imageFp = DashboardFingerprint.ForImages(images);
 
         if (containerFp != _lastContainerFingerprint)
         {
@@ -1181,7 +1116,6 @@ public partial class DockerDiagnosticsView : UserControl
         PopulateConfig(settings);
         SetDaemonActionsEnabled(true);
         _ = PopulateTelemetryAsync();
-        UpdateHeaderBadge(containers.Count);
         UpdateLastRefreshedTimestamp();
     }
 
@@ -1192,7 +1126,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             return;
         }
-        _headerTitle.Text = $"{ContainerExtensionModule.DashboardTitle} — Offline / API Error";
+        UpdateHeaderBadge(0);
+        _headerTitle.Text += " — Offline / API Error";
         ToolTip.SetTip(_headerTitle, ex.Message);
         SetDaemonActionsEnabled(false);
         PopulateStatus(false, null);
@@ -1211,7 +1146,6 @@ public partial class DockerDiagnosticsView : UserControl
         PopulateConfig(settings);
         PopulateOfflineSections(); // Clear stale lists and show offline sections
         _ = PopulateTelemetryAsync();
-        UpdateHeaderBadge(0);
         UpdateLastRefreshedTimestamp();
 
         if (_wasDockerOnline == null || _wasDockerOnline == true)
@@ -2167,19 +2101,18 @@ public partial class DockerDiagnosticsView : UserControl
         _daemonActions.Opacity = enabled ? 1.0 : 0.5;
     }
 
-    /// <summary>Updates the header title to include the container count badge.</summary>
+    /// <summary>Updates the title of the header and of the tab to include the container count badge.</summary>
     private void UpdateHeaderBadge(int containerCount)
     {
         var badgeText = containerCount > 99 ? "99+" : containerCount.ToString();
-        _headerTitle.Text = containerCount > 0
+        var title = containerCount > 0
           ? $"{ContainerExtensionModule.DashboardTitle} ({badgeText})"
           : ContainerExtensionModule.DashboardTitle;
 
+        _headerTitle.Text = title;
         if (DataContext is ViewModels.DockerDiagnosticsViewModel vm)
         {
-            vm.Title = containerCount > 0
-              ? $"{ContainerExtensionModule.DashboardTitle} ({badgeText})"
-              : ContainerExtensionModule.DashboardTitle;
+            vm.Title = title;
         }
     }
 
@@ -2191,19 +2124,8 @@ public partial class DockerDiagnosticsView : UserControl
     {
         try
         {
-            IList<Docker.DotNet.Models.ContainerListResponse> localContainers;
-            IList<Docker.DotNet.Models.ImagesListResponse> localImages;
-            (int imageCount, long totalSizeBytes, long reclaimableBytes) localDiskUsage;
-
-            lock (_cachedDataLock)
-            {
-                localContainers = _cachedContainers;
-                localImages = _cachedImages;
-                localDiskUsage = _cachedDiskUsage;
-            }
-
-            PopulateContainers(localContainers);
-            PopulateImages(localImages, localDiskUsage);
+            RepaintContainers();
+            RepaintImages();
             _ = PopulateTelemetryAsync();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -2316,8 +2238,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = confirmLabel,
             FontWeight = FontWeight.SemiBold,
-            Background = RedColor,
-            Foreground = OnAccentColor,
+            Background = RedFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius
         };
@@ -2496,8 +2418,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = "Build",
             FontWeight = FontWeight.SemiBold,
-            Background = AccentColor,
-            Foreground = OnAccentColor,
+            Background = AccentFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius,
             // Enter confirms the primary build action; safe here (non-destructive).
@@ -2519,8 +2441,8 @@ public partial class DockerDiagnosticsView : UserControl
         {
             Content = "Build & Set Default",
             FontWeight = FontWeight.SemiBold,
-            Background = AccentColor,
-            Foreground = OnAccentColor,
+            Background = AccentFill,
+            Foreground = OnFillColor,
             Padding = new Thickness(16, 8),
             CornerRadius = InnerCornerRadius
         };

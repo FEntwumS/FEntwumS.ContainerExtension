@@ -189,7 +189,6 @@ public sealed class ContainerExtensionModule : OneWareModuleBase, IDisposable
             _propertyChangedHandler = null;
 
             ContainerTelemetry.ResetShutdown();
-            Views.UIBuilderHelpers.InitializeBrushes();
         }
 
         var settingsService = serviceProvider.Resolve<ISettingsService>();

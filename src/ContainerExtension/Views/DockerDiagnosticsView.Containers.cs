@@ -110,7 +110,7 @@ public partial class DockerDiagnosticsView
                         Margin = new Thickness(12, 4, 0, 0),
                         HorizontalAlignment = HorizontalAlignment.Left
                     };
-                    ToolTip.SetTip(saveBtn, "Save the full log output as a .txt file");
+                    ToolTip.SetTip(saveBtn, LogText.SaveHint);
                     Avalonia.Automation.AutomationProperties.SetName(saveBtn, "Save container logs to file");
 
                     var scrollToEndBtn = new Button
@@ -141,6 +141,7 @@ public partial class DockerDiagnosticsView
                         Height = 450,
                         Content = detailsGrid
                     };
+                    logWindow.Styles.Add(ReadableHint());
 
                     void UpdateLogUI()
                     {
@@ -208,12 +209,12 @@ public partial class DockerDiagnosticsView
                                         throw new UnauthorizedAccessException("Saving logs to system directories is restricted for security.");
                                     }
 
-                                    var liveLogText = logEditor.View.Text;
+                                    var allLines = logText.All();
                                     await Task.Run(async () =>
                                     {
                                         await using var stream = await file.OpenWriteAsync().ConfigureAwait(false);
                                         await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                                        await writer.WriteAsync(liveLogText).ConfigureAwait(false);
+                                        await writer.WriteAsync(allLines).ConfigureAwait(false);
                                     }, CancellationToken.None);
 
                                     saveBtn.Content = "Saved";
@@ -470,7 +471,7 @@ public partial class DockerDiagnosticsView
     /// triplicated boilerplate so the behavior stays identical across actions. The verb
     /// arguments are the imperative button label (restVerb, e.g. "Stop"), the progressive form
     /// shown while busy (presentVerb, e.g. "Stopping"), and the past tense for the success banner
-    /// (pastVerb, e.g. "stopped").
+    /// (pastVerb, e.g. "stopped"). However the action ends, the row is built again and so unlocked.
     /// </summary>
     private async Task RunContainerActionAsync(string? containerId, string buttonTag,
         string restVerb, string presentVerb, string pastVerb, Func<string, Task> op)
@@ -498,7 +499,6 @@ public partial class DockerDiagnosticsView
         if (btn == null || panel == null) return;
 
         var displayName = GetContainerDisplayName(containerId);
-        var prevTip = ToolTip.GetTip(btn);
         try
         {
             ShowTemporaryStatus($"{presentVerb} container '{displayName}'...");
@@ -515,6 +515,9 @@ public partial class DockerDiagnosticsView
 
             await op(containerId);
             await RefreshAllAsync();
+            // The refresh leaves the rows alone when the engine lists the container in the state it had, such as one
+            // that was started and has ended again at once.
+            await Dispatcher.UIThread.InvokeAsync(RepaintContainers);
             ShowTemporaryStatus($"Container '{displayName}' {pastVerb} successfully.");
         }
         catch (Exception ex)
@@ -527,10 +530,7 @@ public partial class DockerDiagnosticsView
                 btn.Content = "Error";
                 ToolTip.SetTip(btn, $"Failed to {restVerb.ToLowerInvariant()}: {ex.Message}");
                 await Task.Delay(3000, CancellationToken.None);
-                if (!_hasAttached) return;
-                btn.Content = restVerb;
-                ToolTip.SetTip(btn, prevTip);
-                panel.IsEnabled = true;
+                RepaintContainers();
             });
         }
     }
@@ -669,12 +669,23 @@ public partial class DockerDiagnosticsView
     private void OnContainerSort(string key)
     {
         ToggleSort(ref _containerSort, key);
-        IList<Docker.DotNet.Models.ContainerListResponse> localContainers;
+        RepaintContainers();
+    }
+
+    // Builds the section again from the last answer of the engine. Without an engine that answers, the section says so and
+    // stays as it is: the containers of the last answer would come back as if they still ran.
+    private void RepaintContainers()
+    {
+        if (_wasDockerOnline != true)
+        {
+            return;
+        }
+        IList<Docker.DotNet.Models.ContainerListResponse> containers;
         lock (_cachedDataLock)
         {
-            localContainers = _cachedContainers;
+            containers = _cachedContainers;
         }
-        PopulateContainers(localContainers);
+        PopulateContainers(containers);
     }
 
     /// <summary>
@@ -873,9 +884,7 @@ public partial class DockerDiagnosticsView
                 Grid.SetColumn(btnPanel, 6);
                 row.Children.Add(btnPanel);
             }
-            // A row action disables this panel while it runs and re-enables it only on the error path; the
-            // success path relies on this recycle. Reset it here so a recycled panel never carries a stale
-            // disabled state onto a live row (Avalonia propagates a disabled parent to its buttons).
+            // A row action locks this panel while it runs and has the rows built again once it has ended.
             btnPanel.IsEnabled = true;
 
             var diagram = BuildNetworkDiagram(c.Ports);
@@ -1010,14 +1019,14 @@ public partial class DockerDiagnosticsView
             var remaining = searchable.Count - MaxVisibleRows;
             newChildren.Add(CreateToggleMoreButton(
                 $"... and {remaining} more (click to show all)",
-                () => { _showAllContainers = true; PopulateContainers(_cachedContainers); },
+                () => { _showAllContainers = true; RepaintContainers(); },
                 $"Show all {remaining} additional containers"));
         }
         else if (_showAllContainers && searchable.Count > MaxVisibleRows)
         {
             newChildren.Add(CreateToggleMoreButton(
                 "Show less",
-                () => { _showAllContainers = false; PopulateContainers(_cachedContainers); },
+                () => { _showAllContainers = false; RepaintContainers(); },
                 "Show fewer containers"));
         }
 

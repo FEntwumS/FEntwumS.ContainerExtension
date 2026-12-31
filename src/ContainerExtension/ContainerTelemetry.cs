@@ -101,6 +101,9 @@ public static partial class ContainerTelemetry
     /// </summary>
     internal static bool LeavesOutSuccessfulRuns => CurrentLogLevelRank == 1;
 
+    /// <summary>Gets a value indicating whether the log level records no run at all.</summary>
+    internal static bool LeavesOutEveryRun => CurrentLogLevelRank == 0;
+
     private static System.Threading.Channels.Channel<TelemetryErrorEntry> ErrorChannel =
         System.Threading.Channels.Channel.CreateUnbounded<TelemetryErrorEntry>(new System.Threading.Channels.UnboundedChannelOptions
         {
@@ -2117,7 +2120,8 @@ public static partial class ContainerTelemetry
     {
         [JsonPropertyName("ts")] public DateTime Timestamp { get; set; }
         [JsonPropertyName("image")] public string Image { get; set; } = string.Empty;
-        [JsonPropertyName("digest")] public string? ImageDigest { get; set; }
+        // Up to 1.2.10 the log had the key "digest", for which 1.2.9 wrote the ID of the image on this machine.
+        [JsonPropertyName("image_digest")] public string? ImageDigest { get; set; }
         [JsonPropertyName("tool")] public string Tool { get; set; } = string.Empty;
         [JsonPropertyName("duration_s")] public double DurationSeconds { get; set; }
         [JsonPropertyName("exit")] public long ExitCode { get; set; }

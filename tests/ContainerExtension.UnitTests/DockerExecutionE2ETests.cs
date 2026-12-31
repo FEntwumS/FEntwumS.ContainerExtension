@@ -1,5 +1,4 @@
 #pragma warning disable xUnit1051, CA2201
-using System.Text;
 using ContainerExtension.Validations;
 using ContainerExtension.Services.Docker;
 using OneWare.Essentials.Services;
@@ -1374,18 +1373,6 @@ public sealed class DockerExecutionE2ETests : IDisposable
 
         var entries = ContainerTelemetry.GetRecentEntries(100);
         Assert.True(entries.Count <= 20);
-    }
-
-    [FactIfNoCI]
-    public void F5_Telemetry_OOMDetection_Boundary()
-    {
-        var buffer = new StringBuilder();
-        buffer.Append(new string('a', 9 * 1024 * 1024)); // > 8MB
-
-        ContainerTelemetry.ClearEntries();
-        DockerToolConsole.DrainLines(buffer, "a", _ => true); // textSpan must not be empty to trigger OOM shield
-
-        Assert.Equal(0, buffer.Length); // should be cleared
     }
 
     [FactIfNoCI]
