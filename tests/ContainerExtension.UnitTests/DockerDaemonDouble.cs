@@ -80,7 +80,14 @@ internal sealed class DockerDaemonDouble : IDisposable
     /// </summary>
     public string[]? OutputLines { get; set; }
 
-    /// <summary>The time between two <see cref="OutputLines"/>.</summary>
+    /// <summary>
+    /// The frames that every container prints instead of <see cref="OutputLines"/>, each with its stream, 1 for stdout
+    /// and 2 for stderr, so that a test can say where a frame ends and which stream comes next. A request for the log of a
+    /// container gets the same output as one that attaches to it.
+    /// </summary>
+    public (byte Stream, byte[] Bytes)[]? OutputFrames { get; set; }
+
+    /// <summary>The time between two <see cref="OutputLines"/> or <see cref="OutputFrames"/>.</summary>
     public TimeSpan OutputInterval { get; set; }
 
     /// <summary>When true, the output of a container does not end after its last line.</summary>
@@ -187,9 +194,11 @@ internal sealed class DockerDaemonDouble : IDisposable
                 {
                     OnContainerCreate?.Invoke(requestBody);
                 }
-                if (OutputLines is { } outputLines && path.Contains("/attach", StringComparison.Ordinal))
+                var frames = OutputFrames ?? OutputLines?.Select(line => ((byte)1, Encoding.UTF8.GetBytes(line + "\n"))).ToArray();
+                if (frames != null
+                    && (path.Contains("/attach", StringComparison.Ordinal) || path.Contains("/logs", StringComparison.Ordinal)))
                 {
-                    await PrintAsync(stream, outputLines);
+                    await PrintAsync(stream, frames);
                     return;
                 }
                 if (RunsContainers && path.Contains("/containers/", StringComparison.Ordinal))
@@ -224,14 +233,14 @@ internal sealed class DockerDaemonDouble : IDisposable
 
     private static ReadOnlySpan<byte> RawStreamHead => "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n"u8;
 
-    private async Task PrintAsync(NetworkStream stream, string[] lines)
+    private async Task PrintAsync(NetworkStream stream, (byte Stream, byte[] Bytes)[] frames)
     {
         await stream.WriteAsync(RawStreamHead.ToArray(), _stop.Token);
-        for (var i = 0; i < lines.Length; i++)
+        for (var i = 0; i < frames.Length; i++)
         {
             await Task.Delay(i == 0 ? TimeSpan.Zero : OutputInterval, _stop.Token);
-            var text = Encoding.UTF8.GetBytes(lines[i] + "\n");
-            await stream.WriteAsync((byte[])[1, 0, 0, 0, 0, 0, (byte)(text.Length >> 8), (byte)text.Length, .. text], _stop.Token);
+            var (target, text) = frames[i];
+            await stream.WriteAsync((byte[])[target, 0, 0, 0, 0, 0, (byte)(text.Length >> 8), (byte)text.Length, .. text], _stop.Token);
         }
         if (OutputStaysOpen)
         {
